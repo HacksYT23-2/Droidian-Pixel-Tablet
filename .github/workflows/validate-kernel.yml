@@ -68,14 +68,27 @@ jobs:
               print(f'{name}: bytes={p.stat().st_size} sha256={hashlib.sha256(p.read_bytes()).hexdigest()}')
           PY
           strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee validation-report/kernel-release.txt
-          KERNEL_RELEASE="$(sed -n 's/^Linux version \\([^ ]*\\).*/\\1/p' validation-report/kernel-release.txt)"
+          KERNEL_RELEASE="$(python3 - <<'PY'
+          import re
+          s=open('validation-report/kernel-release.txt').read()
+          m=re.search(r'Linux version ([^ ]+)',s)
+          if not m: raise SystemExit('Could not parse kernel release from Image')
+          print(m.group(1))
+          PY
+          )"
           test -n "$KERNEL_RELEASE"
-          KERNEL_KMI="$(printf '%s\\n' "$KERNEL_RELEASE" | sed -E 's/^([0-9]+\\.[0-9]+)\\.[0-9]+-(android[0-9]+-[0-9]+)-.*/\\1-\\2/')"
+          KERNEL_KMI="$(python3 - "$KERNEL_RELEASE" <<'PY'
+          import re,sys
+          m=re.match(r'^([0-9]+[.][0-9]+)[.][0-9]+-(android[0-9]+-[0-9]+)',sys.argv[1])
+          if not m: raise SystemExit('Could not parse GKI KMI from kernel release')
+          print(f'{m.group(1)}-{m.group(2)}')
+          PY
+          )"
           test -n "$KERNEL_KMI"
           : > validation-report/module-vermagic.txt
           find "$DIST" -type f -name '*.ko' -print0 | while IFS= read -r -d '' module; do
             vermagic="$(modinfo -F vermagic "$module")"
-            printf '%s %s\\n' "$module" "$vermagic" >> validation-report/module-vermagic.txt
+            printf '%s %s\n' "$module" "$vermagic" >> validation-report/module-vermagic.txt
           done
           test -s validation-report/module-vermagic.txt
           python3 - "$KERNEL_KMI" validation-report/module-vermagic.txt > validation-report/kmi-audit.txt <<'PY'
@@ -85,7 +98,7 @@ jobs:
           kmis={}
           for line in lines:
               path, value=line.split(' ',1)
-              m=re.match(r'([0-9]+\\.[0-9]+)\\.[0-9]+-(android[0-9]+-[0-9]+)',value)
+              m=re.match(r'([0-9]+[.][0-9]+)[.][0-9]+-(android[0-9]+-[0-9]+)',value)
               if not m: raise SystemExit(f'Unparseable module vermagic: {line}')
               kmi=f'{m.group(1)}-{m.group(2)}'
               kmis[kmi]=kmis.get(kmi,0)+1
@@ -103,8 +116,9 @@ jobs:
           for driver in synadhd goog_touch_interface nvt_touch mali_kbase panel-boe-nt37290; do grep -q "$driver" "$DIST/vendor_dlkm.modules.load"; done
           for driver in exynos-drm usb_f_rndis; do grep -q "$driver" "$DIST/vendor_kernel_boot.modules.load"; done
           echo 'Required TangorPro Wi-Fi, touch, GPU/panel and USB RNDIS drivers are present in the generated module load lists.' | tee validation-report/key-driver-audit.txt
+          mkdir -p /tmp/tangorpro-vendor-dlkm
           sudo debugfs -R 'rdump / /tmp/tangorpro-vendor-dlkm' "$DIST/vendor_dlkm.img" > validation-report/vendor-dlkm-extract.log 2>&1
-          find /tmp/tangorpro-vendor-dlkm -maxdepth 4 -type f -printf '%p %s bytes\\n' | sort > validation-report/vendor-dlkm-files.txt
+          find /tmp/tangorpro-vendor-dlkm -maxdepth 4 -type f -printf '%p %s bytes\n' | sort > validation-report/vendor-dlkm-files.txt
           if [[ -f /tmp/tangorpro-vendor-dlkm/etc/init.insmod.tangorpro.cfg ]]; then
             cp /tmp/tangorpro-vendor-dlkm/etc/init.insmod.tangorpro.cfg validation-report/
             echo 'TangorPro init.insmod config exists in generated vendor_dlkm.' >> validation-report/vendor-dlkm-config-status.txt
