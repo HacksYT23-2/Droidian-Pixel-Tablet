@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-build-${{ github.ref }}
+  group: tangorpro-build-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
