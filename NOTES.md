@@ -203,3 +203,12 @@ If the installed Android 16 build needs confirmation, phone-only steps are:
 4. Read Android version and Build number.
 
 No action on the tablet is required yet. No partition has been written.
+
+## Latest CI failure analysis and corrections (2026-12-16)
+
+- Kernel build run #23 `49772317729` compiled successfully but its post-build config audit failed. The actual logs showed the generic GKI config had all the main Halium features enabled, but the old audit wrongly demanded device-only `CONFIG_USB_CONFIGFS_RNDIS=m` from the GKI core config as well. The TangorPro device config had RNDIS as a module. The audit now checks shared GKI options in both generated configs and RNDIS only in the TangorPro `gs-google/.config`.
+- The audit also demanded `CONFIG_DEVPTS_MULTIPLE_INSTANCES`, which was obsolete in the 5.10 kernel (the feature was removed from Kconfig in 2016 and is now inherent). Removed that false requirement and set `CONFIG_UNIX98_PTYS=y` instead.
+- Kernel workflow post-build audit has been repaired; however recent pushes produced workflow-file failures without a runner job. Added an actionlint workflow to diagnose the YAML syntax itself and made it run on main commits. Check that result before further build changes.
+- Android 16 factory audit run #10 `49914481785` uses official CP1A.260505.005, SHA-256 `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660`. Earlier run #9 `49773361021` failed because several debugfs commands accidentally used the Android 17 vendor image temp path instead of the CP1A raw vendor image. Corrected the path. Also corrected the init_boot unpack tool path to the cloned AOSP mkbootimg script.
+- Android 17 factory audit run #16 `49914492710` has the same init_boot tool path corrected.
+- No tablet partition has been written. Kernel/rootfs artifacts are not yet assembled into a device-specific, verified flashable set.
