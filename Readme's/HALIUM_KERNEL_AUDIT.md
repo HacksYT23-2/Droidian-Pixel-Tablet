@@ -5,23 +5,21 @@
 - Device: Pixel Tablet `tangorpro`, Tensor G2 / GS201
 - Architecture: arm64
 - Port stack: Halium 13 + Droidian Phosh
-- Kernel source branch: `android-gs-tangorpro-5.10-android13-qpr3`
-- Kernel/module sources: all projects in the exact Google kernel manifest for that branch.
+- Requested kernel source: `android-gs-tangorpro-5.10-android13-qpr3`
+- The exact 5.10 manifest branch exists and supplies the TangorPro build script and matching Google module source projects.
 
-The exact branch is listed in Google's kernel manifest refs. Its `default.xml` includes:
-- `kernel/common`
-- `kernel/gs`
-- `kernel/devices/google/tangorpro`
-- Google AOC/AOC IPC, display, GPU, GXP GS201, touch, WLAN and other module source projects
-- Google kernel build tools and boot-image tooling
+## Factory compatibility evidence
 
-The manifest provides a top-level `build_tangorpro.sh` linkfile. The build workflow validates this entrypoint and the module source checkout before compilation.
+The verified Google factory package `CP3A.261005.002.A1` is Android 17.0.0 and has:
+- Stock kernel: `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`
+- `vendor_dlkm`: 319 modules, all vermagic 6.1.x (259 modules are from a second 6.1.162 build ID; one is 6.1.75).
+- `system_dlkm`: 59 modules, all vermagic `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`.
+- No 5.10 modules in either stock DLKM image.
+- Split boot chain: boot v4, init_boot v4, vendor_boot v4, vendor_kernel_boot v4, dtbo and separate DLKM images.
 
-## Compatibility gate
+This proves the supplied CP3A package is not a matching Android 13 / 5.10 vendor stack. A 5.10 kernel cannot load the stock 6.1 modules. Replacing all stock modules with 5.10 builds would still require validating vendor userspace/kernel ABI, device-tree compatibility and every hardware driver. Do not claim this combination is bootable or package it as flashable without evidence.
 
-The user's specified factory package `CP3A.261005.002.A1` is listed by Google as Android 17.0.0. The user reports Android 16 installed. The exact installed build and factory image must be reconciled before packaging.
-
-Google separately lists `android-gs-tangorpro-6.1-android16` for Android 16. The selected 5.10 Android 13 kernel and its modules must not be mixed with 6.1 Android 16/17 vendor modules. If the installed firmware requires 6.1, the Android 13/5.10 port is not a safe match for that firmware. Do not downgrade firmware or bootloader.
+Google separately lists `android-gs-tangorpro-6.1-android16`. If the installed tablet is Android 16, its exact factory/build identity must be confirmed. The supplied CP3A package is Android 17. Do not downgrade firmware.
 
 ## Halium configuration
 
@@ -31,20 +29,17 @@ The repo's `droidian/tangorpro.fragment` requests:
 - `CONFIG_PID_NS=y`
 - `CONFIG_USER_NS=y`
 
-Droidian's porting guide describes using kernel config fragments via `KERNEL_CONFIG_USE_FRAGMENTS=1` in its Debian kernel packaging workflow, with the fragment under the kernel source's `droidian/` directory. The current Google Bazel build integration must be inspected and proven to consume the fragment; merely having the fragment in the port repo is not proof.
+Droidian's official porting guide describes `KERNEL_CONFIG_USE_FRAGMENTS=1` in its Debian kernel packaging workflow, with fragments under the kernel source's `droidian/` directory. The Google GKI build can also source a shell config via `GKI_DEFCONFIG_FRAGMENT`; the repo's `configs/tangorpro-gki-build.config` is intended to append the Halium fragment and apply the required options. The final generated `.config` must prove that this mechanism worked.
 
-The built `.config` must be checked for the four options plus binder/binderfs, namespaces, cgroups, tun, overlayfs, FUSE and filesystems required by the Halium userspace.
+## Matching modules
 
-## Module rules
+Build every module from the same `android-gs-tangorpro-5.10-android13-qpr3` manifest. Record module vermagic and compare it with the selected factory package. Never copy 6.1 modules into the 5.10 output.
 
-Build every module from the same `android-gs-tangorpro-5.10-android13-qpr3` manifest. Record module vermagic and compare it with the kernel and exact factory vendor_dlkm/system_dlkm contents. Never mix 5.10 and 6.1 modules.
+## Required validation
 
-## Validation still required
-
-1. Complete the 5.10 kernel and module build.
-2. Inspect the actual final Kconfig and dist outputs.
-3. Inspect the verified factory image's boot/vendor_boot, DTB/DTBO, vendor modules and partition layout.
-4. Confirm the 5.10 output matches the firmware generation before creating any boot package.
-5. After a separately approved test boot, run `lxc-checkconfig` and validate binder, cgroups, namespaces, USB networking and hardware.
+1. Complete the 5.10 kernel/module build and inspect final .config, kernel release, DTBs, module vermagic and dist outputs.
+2. Decide whether 5.10 can run with the selected vendor/userspace. The CP3A stock DLKM modules are 6.1.x, so they are not usable with 5.10.
+3. If 5.10 cannot be paired with the actual firmware, document the exact blocker and use a matching Android 16/17 6.1 source+module stack as the technically viable alternative. Do not downgrade firmware.
+4. After separately approved test boot, run `lxc-checkconfig` and validate binder, cgroups, namespaces, USB networking and hardware.
 
 A successful compile is not proof of boot compatibility or working display, touch or Wi-Fi.
