@@ -45,9 +45,7 @@ jobs:
           find kernel-artifact -type f -printf '%p %s bytes\n' | sort > adaptation-report/kernel-artifact-inventory.txt
           find stock-audit -type f \( -name 'init.display.sh' -o -name 'init.insmod.tangorpro.cfg' -o -name 'build.prop' -o -name 'insmod.sh' -o -name 'init.common.cfg' -o -name 'manifest.xml' \) -print | sort > adaptation-report/stock-config-paths.txt
           while IFS= read -r f; do
-            echo "===== $f =====" >> adaptation-report/stock-config-content.txt
-            cat "$f" >> adaptation-report/stock-config-content.txt
-            echo >> adaptation-report/stock-config-content.txt
+            { echo "===== $f ====="; cat "$f"; echo; } >> adaptation-report/stock-config-content.txt
           done < adaptation-report/stock-config-paths.txt
           grep -RInE 'primary_panel_drv|init.display|synadhd|nvt_touch|gs-panel|gs-drm-connector|goog_touch_interface|rndis|composer3|ITouchContextService' stock-audit/vendor-inspection stock-audit/dlkm-metadata > adaptation-report/stock-hardware-hooks.txt || true
           find kernel-artifact -type f -name 'modules.load*' -print -exec cat {} \; > adaptation-report/kernel-modules-load.txt
@@ -56,7 +54,7 @@ jobs:
           while IFS= read -r image; do
             [[ -n "$image" ]] || continue
             mkdir -p /tmp/5.10-vendor-dlkm
-            sudo debugfs -R "rdump / /tmp/5.10-vendor-dlkm" "$image" > adaptation-report/kernel-vendor-dlkm-extract.log 2>&1
+            debugfs -R "rdump / /tmp/5.10-vendor-dlkm" "$image" > adaptation-report/kernel-vendor-dlkm-extract.log 2>&1
             sudo chown -R "$USER":"$USER" /tmp/5.10-vendor-dlkm
             find /tmp/5.10-vendor-dlkm -type f -name '*.ko' -printf '%f\n' >> adaptation-report/kernel-module-names.txt
           done < adaptation-report/kernel-vendor-dlkm-paths.txt
