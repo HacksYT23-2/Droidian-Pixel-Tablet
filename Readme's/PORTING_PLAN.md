@@ -1,63 +1,83 @@
-# Droidian/Phosh on Pixel Tablet (TangorPro)
+# Droidian / Phosh on Pixel Tablet (TangorPro)
 
 ## Goal
 
-Produce a booting Droidian system with Phosh for the Google Pixel Tablet (tangorpro, Tensor G2/GS201, 8 GB RAM), using the user's chosen Halium 13 approach.
+Build a flashable Droidian (Phosh) port for Google Pixel Tablet `tangorpro` (Tensor G2 / GS201, 8 GB RAM, arm64) using GitHub Actions only.
 
-Initial acceptance targets: shell access, SSH over USB networking, display, touch, and Wi-Fi. Audio, sensors, camera, dock and suspend are later targets.
+Required first-boot targets:
+1. Shell access and SSH over USB networking
+2. Display
+3. Touch
+4. Wi-Fi
 
-## User-provided setup
+Porting route: Halium 13 + official Android API 33 Halium GSI integration + Droidian Phosh rootfs. Do not switch to Mobian or mainline Linux.
 
-- Tablet reports Android 16 and an unlocked bootloader.
-- Factory package directory: `~/Downloads/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca/tangorpro-cp3a.261005.002.a1`.
-- Base: Halium 13 GSI.
-- Userspace: generic Phosh rootfs.
-- Stay on Halium/Droidian. Do not switch to Mobian/mainline Linux.
+## User-provided state
 
-The local Downloads directory is not visible to this GitHub connector. Its image files must be made available before boot packaging can be performed.
+- Tablet currently reported as Android 16.
+- Bootloader reported unlocked.
+- Factory reference: `CP3A.261005.002.A1`.
+- Kernel target: Google's Android 13 TangorPro 5.10 source.
+- Halium 13 base and generic Phosh rootfs are the selected stack.
 
-## Version and compatibility gate
+## Confirmed version mismatch
 
-The previous repository targeted Android 13 / Linux 5.10. That is not the active target and must not be mixed with current factory vendor artifacts.
+Google's official factory page identifies `CP3A.261005.002.A1` (October 2026) as Android 17.0.0, not Android 16. Official factory ZIP:
+https://dl.google.com/dl/android/aosp/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip
 
-Google's official kernel documentation maps Pixel Tablet to `android-gs-tangorpro-6.1-android16` with GKI `android14-6.1`. The factory package identifier `CP3A.261005.002.A1` is publicly listed as Android 17 by current factory catalog sources, which conflicts with the user's Android 16 description. Confirm the actual installed release and kernel version from the supplied images before choosing final firmware/kernel pairing.
+Google-published SHA-256:
+`09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
 
-## Work plan
+The exact Android 13 kernel branch exists:
+`android-gs-tangorpro-5.10-android13-qpr3`.
 
-### 1. Kernel source/build
-- Sync Google TangorPro 6.1 Android 16 kernel branch.
-- Build via Kleaf/Bazel using `build_tangorpro.sh`.
-- Integrate and verify Halium 13 kernel configuration.
-- Inspect built kernel, DTBs, modules and boot artifacts.
+Google also lists `android-gs-tangorpro-6.1-android16`. Do not combine 5.10 modules with 6.1 vendor modules. If the tablet is actually on Android 16/17 and its matching vendor/boot stack requires 6.1, stop the 5.10 packaging path and document the incompatibility. Do not downgrade firmware or bootloader.
 
-### 2. Factory package audit
-- Unpack the exact matching factory package.
-- Record boot header, kernel release, DTB/DTBO, vendor ramdisks, module sets, partition layout/sizes, AVB and firmware.
-- Preserve stock images; do not alter the tablet.
+## Work sequence
 
-### 3. Halium/Droidian device adaptation
-- Inspect the Halium 13 GSI and generic Phosh rootfs.
-- Validate Android vendor interface compatibility with the selected kernel/vendor files.
-- Create TangorPro adaptation package and hardware configuration based on inspected device files.
-- Integrate init, fstab, udev, properties, permissions, firmware and module loading.
+### 1. Factory image audit
+- Download the official Google factory ZIP in Actions.
+- Verify the published SHA-256 before extraction.
+- Inventory every partition image and byte size.
+- Inspect boot and vendor_boot headers, DTB/DTBO, AVB metadata, kernel release, dynamic partition metadata and vendor/system modules.
+- Preserve relevant stock images as workflow artifacts.
 
-### 4. Offline image assembly
-- Integrate correct kernel/initramfs, stock-matched DTB/DTBO, vendor boot components, Halium GSI and Phosh rootfs.
-- Validate image format, headers, sizes and partition fit.
-- Produce reversible test artifacts without writing to the device.
+### 2. Kernel and modules
+- Sync the exact Google Android 13 TangorPro 5.10 manifest branch.
+- Use the manifest-provided TangorPro build entrypoint.
+- Build the kernel and all matching Google module source projects from that same branch.
+- Apply the Halium config fragment using the actual build system's supported mechanism.
+- Verify final .config, kernel release, module vermagic, DTBs and dist outputs.
+- Cache repo downloads/compiler outputs and retain diagnostics.
 
-### 5. First boot and hardware bring-up
-- Reach shell/SSH over USB first.
-- Validate display, touch and Wi-Fi.
-- Diagnose from logs and update `NOTES.md` after each attempt.
+### 3. Early compatibility decision
+- Compare built 5.10 kernel/modules with the exact factory image's kernel and vendor modules.
+- Check boot header, vendor_boot layout, DTB/DTBO and partition fit.
+- Do not package a mixed-generation image. If 5.10 cannot run with the installed Android 16/17 vendor stack, record the evidence and identify the viable next branch without asking the user to downgrade.
 
-## Safety boundary
+### 4. Official Droidian userspace
+- Use Droidian's official rootfs builder and Phosh recipe.
+- Include the official API 33 Android GSI package `android-system-gsi-33:arm64` and `adaptation-hybris-api33`.
+- Verify rootfs type, architecture, image size and SHA256SUMS.
+- Rootfs build currently uses Debian Trixie because current Droidian Phosh packages require `libaccountsservice0 >= 23.13.9`, which is not available in Bookworm.
 
-Stop before any operation that writes to the tablet: `fastboot flash`, `fastboot erase`, changing active slot, flashing super/dynamic partitions, disabling verification or wiping. Before any such operation, show the exact command, explain what it changes, provide the recovery procedure, and wait for explicit approval.
+### 5. TangorPro device adaptation and image packaging
+- Derive init scripts, fstab, udev, properties, permissions, firmware links, modules and display/touch/Wi-Fi configuration from the verified factory image and device source.
+- Assemble only compatible boot-related images.
+- Check boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, vbmeta, vendor_dlkm and system_dlkm as applicable to the actual factory partition layout.
+- Validate image formats, headers, AVB state, partition sizes and SHA256 sums.
 
-## References
+### 6. First boot and safety
+- Do not write to the tablet until the exact partition write commands and recovery path are reviewed and approved by the user.
+- Before any flash/erase/slot operation, show the exact command, explain effects and recovery, then wait.
+- After a separately approved boot, validate SSH/USB networking, display, touch and Wi-Fi.
 
-- Google Pixel kernel build guide: https://source.android.com/docs/setup/build/building-pixel-kernels
-- Droidian kernel compilation: https://github.com/droidian/porting-guide/blob/master/kernel-compilation.md
-- Droidian rootfs creation: https://github.com/droidian/porting-guide/blob/master/rootfs-creation.md
-- Halium docs: https://docs.halium.org/
+## Deliverables
+
+- Verified kernel and matching module artifacts
+- Droidian Phosh rootfs and official Halium GSI package integration
+- Only compatible boot-related images
+- SHA256SUMS and build reports
+- `FLASH.md` containing exact flashing order, backup commands and recovery procedure for every changed partition
+
+No device partition has been written.
