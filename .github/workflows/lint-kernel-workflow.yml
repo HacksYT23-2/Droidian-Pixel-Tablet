@@ -8,6 +8,7 @@ on:
       - ".github/workflows/tangorpro-build.yml"
       - ".github/workflows/lint-kernel-workflow.yml"
       - ".github/workflows/candidate-images.yml"
+      - ".github/workflows/vendor-adaptation-analysis.yml"
 
 permissions:
   contents: read
