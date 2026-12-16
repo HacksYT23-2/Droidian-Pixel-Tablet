@@ -38,14 +38,14 @@ jobs:
         if: always()
         run: |
           mkdir -p build-report
-          find /tmp/droidian-build-out -maxdepth 2 -type f -printf '%p %s bytes\\n' | sort > build-report/rootfs-output-inventory.txt
+          find out -maxdepth 2 -type f -printf '%p %s bytes\\n' | sort > build-report/rootfs-output-inventory.txt
           cat build-report/rootfs-output-inventory.txt
       - name: Upload generic Phosh rootfs
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: tangorpro-halium13-generic-phosh-rootfs-api33
-          path: /tmp/droidian-build-out/*
+          path: out/*
           if-no-files-found: error
           retention-days: 14
       - name: Upload rootfs build report
