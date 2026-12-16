@@ -1,24 +1,41 @@
 # TangorPro factory image baseline
 
-## Current target status
+## Requested factory package
 
-The active target is the user's Android 16 Pixel Tablet installation and the factory package named `tangorpro-cp3a.261005.002.a1-factory-09b4f2ca`. The local factory directory supplied by the user is not accessible from this GitHub repository session. The image files have not been inspected in this session. Do not treat the older baseline below as describing the current device.
+- Device: Google Pixel Tablet, codename `tangorpro`
+- SoC: Tensor G2 / GS201
+- Architecture: arm64
+- Factory package: `tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip`
+- Official download: https://dl.google.com/dl/android/aosp/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip
+- Google-published SHA-256: `09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
+- Google's official factory image table identifies `CP3A.261005.002.A1` as Android 17.0.0 (October 2026), not Android 16.
 
-**Release naming discrepancy:** public factory catalog data currently associates `CP3A.261005.002.A1` with Android 17, while the user reports Android 16. Verify from the actual device and package before selecting vendor artifacts. Record `ro.build.version.release`, `ro.build.id`, and the kernel release extracted from `boot.img`.
+The user reports the tablet currently runs Android 16. The CP3A package is therefore not assumed to match the currently installed firmware. Do not downgrade the device, and do not combine this factory package's vendor modules with the Android 13 / 5.10 kernel.
 
-## Historical baseline only: earlier Android 13 package
+## Audit status
 
-The following findings were recorded from a different factory package on 2026-10-07. They are retained for historical reference, not as assumptions about the current package.
+The GitHub Actions factory audit downloads the official ZIP and verifies its checksum before inspecting it. At the time of this note, the workflow is still running; actual partition names, image sizes, boot header versions and embedded kernel release have not yet been confirmed from the archive.
 
-- Device codename: `tangorpro`; SoC family: Google Tensor GS201.
-- Kernel: Linux `5.10.198-android13-4-00050-g12f3388846c3-ab11920634`.
-- Split boot layout included `boot`, `init_boot`, `vendor_boot`, `vendor_kernel_boot`, and `dtbo`.
-- The old package used Android boot header v4 and separate vendor ramdisk/DTB components.
+## Required inventory
 
-Do not mix this historical Android 13 / 5.10 kernel or its vendor artifacts with the current Android 16/17 installation.
+Record from the verified inner factory archive:
+- `boot.img`
+- `init_boot.img`
+- `vendor_boot.img`
+- `vendor_kernel_boot.img` if present
+- `dtbo.img`
+- `vbmeta.img`, `vbmeta_system.img`, `vbmeta_vendor.img`
+- `super.img` and/or separate dynamic partition images
+- `vendor_dlkm` and `system_dlkm` images or their contents inside `super.img)
+- boot/vendor_boot header versions, page size, kernel/ramdisk sizes
+- embedded kernel release and module vermagic
+- partition sizes, AVB metadata and flashing metadata
 
-## Current required inspection
+No partition writes are authorized by this document.
 
-Once the user's actual factory images are available, inspect and record build ID and Android release; boot image header/version and kernel release; `boot`, `init_boot`, `vendor_boot`, `vendor_kernel_boot`, `dtbo`, `vbmeta*`, `vendor_dlkm`, `system_dlkm`; DTB/DTBO contents and board compatibles; vendor ramdisk contents and module lists; exact partition sizes and active slot behavior.
+## Historical Android 13 baseline
 
-No partition writes are authorized by this note.
+An earlier repository audit referenced a separate Android 13 factory package and Linux 5.10.198. Those old findings are historical only. The exact Android 13 kernel source branch selected for this port is:
+`android-gs-tangorpro-5.10-android13-qpr3`.
+
+Do not reuse historical image hashes, module lists, partition sizes or header values as if they describe CP3A.261005.002.A1.
