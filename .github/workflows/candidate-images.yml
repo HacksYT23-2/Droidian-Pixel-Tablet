@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p candidate-images reports candidate-images/stock-backup
-          DIST="$(find kernel-artifact -type f -name 'vendor_kernel_boot.img' -print -quit | xargs dirname)"
+          DIST="$(find kernel-artifact -type f -name 'vendor_kernel_boot.img' -print0 | xargs -0 -r dirname)"
           test -s "$DIST/boot.img"
           test -s "$DIST/vendor_kernel_boot.img"
           test -s "$DIST/dtbo.img"
