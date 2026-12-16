@@ -7,7 +7,6 @@ on:
     paths:
       - ".github/workflows/adaptation-template.yml"
       - "droidian/**"
-      - "NOTES.md"
 
 permissions:
   contents: read
