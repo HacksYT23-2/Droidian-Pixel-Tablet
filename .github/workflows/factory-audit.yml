@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      FACTORY_ZIP: ${{ runner.temp }}/tangorpro-factory.zip
+      FACTORY_ZIP: /tmp/tangorpro-factory.zip
       FACTORY_SHA256: 09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2
     steps:
       - name: Free runner disk space
@@ -32,8 +32,8 @@ jobs:
       - name: Restore official factory ZIP cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/tangorpro-factory.zip
-          key: tangorpro-factory-cp3a-261005-002-a1-${{ env.FACTORY_SHA256 }}
+          path: /tmp/tangorpro-factory.zip
+          key: tangorpro-factory-cp3a-261005-002-a1-09b4f2ca
       - name: Download and verify official Google factory image
         run: |
           set -euo pipefail
@@ -55,7 +55,7 @@ jobs:
           IMAGE_MEMBER="$(unzip -Z1 "$FACTORY_ZIP" | grep -E '(^|/)image-tangorpro-[^/]+\.zip$' | head -n1)"
           test -n "$IMAGE_MEMBER"
           echo "inner_image_archive=$IMAGE_MEMBER" | tee factory-audit/package-selection.txt
-          INNER_ZIP="${{ runner.temp }}/tangorpro-images.zip"
+          INNER_ZIP="/tmp/tangorpro-images.zip"
           unzip -p "$FACTORY_ZIP" "$IMAGE_MEMBER" > "$INNER_ZIP"
           unzip -Z1 "$INNER_ZIP" | tee factory-audit/inner-archive-files.txt
           unzip -l "$INNER_ZIP" | tee factory-audit/inner-archive-sizes.txt
