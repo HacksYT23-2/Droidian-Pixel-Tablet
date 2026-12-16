@@ -1,0 +1,61 @@
+name: Build official Droidian Halium generic initramfs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/halium-initramfs-build.yml"
+      - "droidian/**"
+      - "NOTES.md"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  initramfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified 5.10 kernel build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-android13-5.10-kernel-modules-48b801804d87294937dee3c2bd79dddffbe6d596
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49767658244
+          path: kernel-artifact
+      - name: Obtain Halium generic initramfs from official Droidian build container
+        run: |
+          set -euxo pipefail
+          docker pull quay.io/droidian/build-essential:current-amd64
+          mkdir -p initramfs-root
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work quay.io/droidian/build-essential:current-amd64 bash -lc '
+            apt-get update
+            apt-get download linux-initramfs-halium-generic:arm64
+          '
+          PACKAGE="$(find . -maxdepth 1 -type f -name 'linux-initramfs-halium-generic_*_arm64.deb' -print -quit)"
+          test -n "$PACKAGE"
+          dpkg-deb -x "$PACKAGE" initramfs-root
+          find initramfs-root -type f -name 'initrd.img-halium-generic*' -printf '%p %s bytes\n' | sort > build-report-initramfs.txt
+          INITRAMFS="$(find initramfs-root -type f -name 'initrd.img-halium-generic' -print -quit)"
+          test -s "$INITRAMFS"
+          cp "$INITRAMFS" halium-initramfs.img
+          file halium-initramfs.img | tee -a build-report-initramfs.txt
+          sha256sum halium-initramfs.img | tee -a build-report-initramfs.txt
+          stat -c 'initramfs_bytes=%s' halium-initramfs.img | tee -a build-report-initramfs.txt
+          find kernel-artifact -type f -name 'boot.img' -printf '%p %s bytes\n' | sort > kernel-boot-images.txt
+          test -s kernel-boot-images.txt
+          echo 'Official Droidian Halium generic initramfs package extracted; kernel image exists. Repacking and boot testing remain separate.' >> build-report-initramfs.txt
+      - name: Upload Halium initramfs and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-halium13-generic-initramfs-arm64
+          path: |
+            halium-initramfs.img
+            build-report-initramfs.txt
+            kernel-boot-images.txt
+          if-no-files-found: error
+          retention-days: 30
