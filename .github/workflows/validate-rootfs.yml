@@ -42,6 +42,9 @@ jobs:
           test -n "$ROOTFS"
           unzip -t "$ROOTFS" > ../validation-report/rootfs-zip-integrity.txt
           unzip -Z1 "$ROOTFS" > ../validation-report/rootfs-archive-contents.txt
+          unzip -p "$ROOTFS" META-INF/com/google/android/updater-script > ../validation-report/updater-script.txt
+          unzip -p "$ROOTFS" setup.sh > ../validation-report/rootfs-setup.sh
+          grep -nEi 'format|wipe|erase|userdata|metadata|dd if=|blockdev|mount|umount|mkfs|resize2fs' ../validation-report/updater-script.txt ../validation-report/rootfs-setup.sh > ../validation-report/rootfs-install-actions.txt || true
           grep -Ei 'android-rootfs|rootfs[.]img|system[.]img|boot[.]img|META-INF' ../validation-report/rootfs-archive-contents.txt | head -100 > ../validation-report/rootfs-key-files.txt || true
           sha256sum "$ROOTFS" | tee ../validation-report/rootfs-sha256.txt
           stat -c 'rootfs_archive_bytes=%s' "$ROOTFS" | tee ../validation-report/rootfs-size.txt
