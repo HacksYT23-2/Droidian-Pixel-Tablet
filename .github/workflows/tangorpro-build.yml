@@ -35,7 +35,10 @@ jobs:
       - name: Install kernel build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             bc bison build-essential ca-certificates curl flex git libelf-dev             libncurses-dev libssl-dev lz4 python3 python-is-python3 rsync             unzip zip zstd dwarves
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ca-certificates curl flex git libelf-dev \
+            libncurses-dev libssl-dev lz4 python3 python-is-python3 rsync \
+            unzip zip zstd dwarves
 
       - name: Install repo launcher
         run: |
@@ -55,7 +58,8 @@ jobs:
       - name: Verify source layout and port config
         run: |
           set -euxo pipefail
-          test -x "$GITHUB_WORKSPACE/kernel/build_tangorpro.sh"
+          test -x "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro/build_tangorpro.sh"
+          test -x "$GITHUB_WORKSPACE/kernel/private/gs-google/build_slider.sh"
           test -d "$GITHUB_WORKSPACE/kernel/prebuilts/kernel-build-tools/linux-x86"
           test -f droidian/tangorpro.fragment
           test -f configs/tangorpro-gki-build.config
@@ -80,7 +84,7 @@ jobs:
             echo "TangorPro Android 13 kernel build inventory"
             echo "Commit: $GITHUB_SHA"
             echo "Kernel branch: android-gs-tangorpro-5.10-android13-qpr3"
-            find kernel/out -type f -printf '%p %s bytes\n' 2>/dev/null | sort || true
+            find kernel -path '*/out/*' -type f -printf '%p %s bytes\n' 2>/dev/null | sort || true
           } > build-report/kernel-output-inventory.txt
 
       - name: Upload kernel build outputs
@@ -89,7 +93,7 @@ jobs:
         with:
           name: tangorpro-android13-kernel-${{ github.sha }}
           path: |
-            kernel/out/**/dist/**
+            kernel/**/out/**/dist/**
             build-report/kernel-output-inventory.txt
           if-no-files-found: error
           retention-days: 14
@@ -101,7 +105,7 @@ jobs:
           name: tangorpro-kernel-build-diagnostics-${{ github.run_id }}
           path: |
             build-report/**
-            kernel/out/**/logs/**
+            kernel/**/out/**/logs/**
           if-no-files-found: ignore
           retention-days: 7
 
