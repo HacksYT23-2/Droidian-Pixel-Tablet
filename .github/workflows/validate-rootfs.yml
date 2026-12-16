@@ -57,7 +57,7 @@ jobs:
           python3 - <<'PY'
           import re
           text=open('/tmp/droidian-dpkg-status').read()
-          stanzas=re.split(r'\\n\\s*\\n', text)
+          stanzas=text.split('\n\n')
           for package in ('phosh','phoc'):
               ok=any(re.search(r'^Package: '+re.escape(package)+r'$',s,re.M) and 'Status: install ok installed' in s for s in stanzas)
               if not ok: raise SystemExit(f'{package} is not installed in the generated rootfs')
