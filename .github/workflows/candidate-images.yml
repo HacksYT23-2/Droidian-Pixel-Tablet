@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/candidate-images.yml"
-      - "NOTES.md"
 
 permissions:
   actions: read
