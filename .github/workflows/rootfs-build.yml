@@ -28,43 +28,41 @@ jobs:
           submodules: recursive
       - name: Initialize builder submodules
         run: git submodule update --init --recursive
-      - name: Align base Debian suite with Droidian next dependencies
-        run: |
-          set -euxo pipefail
-          echo 'Before patch:'
-          grep -RIn 'bookworm' rootfs-templates --include='*.yaml' || true
-          find rootfs-templates -type f -name '*.yaml' -print0 | xargs -0 -r sed -i 's/"bookworm"/"trixie"/g'
-          echo 'After patch:'
-          if grep -RIn 'bookworm' rootfs-templates --include='*.yaml'; then
-            echo 'Unexpected Bookworm suite remains in rootfs recipes' >&2
-            exit 1
-          fi
-          grep -RIn 'trixie' rootfs-templates --include='*.yaml'
-      - name: Restore Debian Trixie package archive after Droidian bootstrap cleanup
+      - name: Add Debian Trixie archive for Phosh runtime dependencies
         run: |
           set -euxo pipefail
           python3 - <<'PY'
           from pathlib import Path
           p = Path('rootfs-templates/recipes/droidian_base.yaml')
           s = p.read_text()
-          marker = '    script: ../scripts/clean-bootstrap-repositories.sh\n'
+          marker = '    script: ../scripts/clean-bootstrap-repositories.sh {{ $droidian_version }} {{ $droidian_variant }}\\n'
           addition = marker + '''
 
             - action: run
               description: Enable Debian Trixie packages required by current Droidian Phosh
               chroot: true
               command: |
+                test -f /usr/share/keyrings/debian-archive-keyring.gpg
                 printf '%s\\n' \\
                   'Types: deb' \\
                   'URIs: https://deb.debian.org/debian' \\
-                  'Suites: trixie' \\
+                  'Suites: trixie trixie-updates' \\
                   'Components: main contrib non-free-firmware' \\
                   'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \\
                   > /etc/apt/sources.list.d/debian-trixie.sources
+                printf '%s\\n' \\
+                  'Types: deb' \\
+                  'URIs: https://security.debian.org/debian-security' \\
+                  'Suites: trixie-security' \\
+                  'Components: main contrib non-free-firmware' \\
+                  'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \\
+                  > /etc/apt/sources.list.d/debian-security.sources
                 apt-get update
+                apt-cache policy libaccountsservice0
           '''
           if marker not in s:
-              raise SystemExit('Expected bootstrap cleanup marker not found; refusing to patch unknown template')
+              print(s)
+              raise SystemExit('Expected Droidian repository-cleanup marker not found; refusing to patch unknown template')
           if 'debian-trixie.sources' not in s:
               p.write_text(s.replace(marker, addition, 1))
           print(p.read_text())
@@ -83,6 +81,7 @@ jobs:
       - name: Inventory output
         if: always()
         run: |
+          mkdir -p build-report out
           find out -maxdepth 3 -type f -printf '%p %s bytes\\n' | sort | tee build-report/rootfs-output-inventory.txt
       - name: Create checksums
         if: success()
