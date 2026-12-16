@@ -1,0 +1,83 @@
+name: Analyze TangorPro stock HAL against 5.10 Droidian build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/vendor-adaptation-analysis.yml"
+      - "NOTES.md"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified Android 16 stock audit
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-cp1a-260505-005-android16-factory-audit
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49914481785
+          path: stock-audit
+      - name: Download successful Android 13 5.10 kernel artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-android13-5.10-kernel-modules-48b801804d87294937dee3c2bd79dddffbe6d596
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49767658244
+          path: kernel-artifact
+      - name: Install image inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs
+      - name: Inspect vendor init, display and module wiring
+        run: |
+          set -euo pipefail
+          mkdir -p adaptation-report
+          find stock-audit -type f -printf '%p %s bytes\n' | sort > adaptation-report/stock-artifact-inventory.txt
+          find kernel-artifact -type f -printf '%p %s bytes\n' | sort > adaptation-report/kernel-artifact-inventory.txt
+          find stock-audit -type f \( -name 'init.display.sh' -o -name 'init.insmod.tangorpro.cfg' -o -name 'build.prop' -o -name 'insmod.sh' -o -name 'init.common.cfg' -o -name 'manifest.xml' \) -print | sort > adaptation-report/stock-config-paths.txt
+          while IFS= read -r f; do
+            echo "===== $f =====" >> adaptation-report/stock-config-content.txt
+            cat "$f" >> adaptation-report/stock-config-content.txt
+            echo >> adaptation-report/stock-config-content.txt
+          done < adaptation-report/stock-config-paths.txt
+          grep -RInE 'primary_panel_drv|init.display|synadhd|nvt_touch|gs-panel|gs-drm-connector|goog_touch_interface|rndis|composer3|ITouchContextService' stock-audit/factory-audit/vendor-inspection stock-audit/factory-audit/dlkm-metadata > adaptation-report/stock-hardware-hooks.txt || true
+          find kernel-artifact -type f -name 'modules.load*' -print -exec cat {} \; > adaptation-report/kernel-modules-load.txt
+          find kernel-artifact -type f -name '*.ko' -printf '%f\n' | sort -u > adaptation-report/kernel-module-names.txt
+          find stock-audit/factory-audit -type f -name '*modules.txt' -print -exec cat {} \; > adaptation-report/stock-module-lists.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          stock=Path('adaptation-report/stock-config-content.txt').read_text(errors='replace')
+          built=set(Path('adaptation-report/kernel-module-names.txt').read_text().splitlines())
+          refs=set(re.findall(r'([A-Za-z0-9_-]+)\.ko',stock))
+          with open('adaptation-report/vendor-script-module-compatibility.txt','w') as f:
+              f.write('Modules named by stock config/script files vs 5.10 build artifact\n')
+              for name in sorted(refs):
+                  status='PRESENT' if name+'.ko' in built else 'MISSING from extracted 5.10 module files (check module list/image) '
+                  f.write(f'{name}.ko: {status}\n')
+              f.write('\n5.10 key module files found:\n')
+              for name in sorted(built):
+                  if any(k in name for k in ('synadhd','nvt_touch','goog_touch','panel','exynos-drm','gs-panel','gs-drm','rndis')):
+                      f.write(name+'\n')
+          PY
+          cat adaptation-report/stock-hardware-hooks.txt
+          cat adaptation-report/vendor-script-module-compatibility.txt
+          test -s adaptation-report/stock-config-content.txt
+      - name: Upload vendor adaptation analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-stock-hal-5.10-adaptation-analysis
+          path: adaptation-report/**
+          if-no-files-found: error
+          retention-days: 30
