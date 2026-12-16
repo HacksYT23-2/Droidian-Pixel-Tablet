@@ -1,0 +1,121 @@
+name: Validate TangorPro 5.10 kernel and module artifacts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/validate-kernel.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate:
+    name: Validate boot headers, KMI and module partitioning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Download successful Android 13 5.10 kernel artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-android13-5.10-kernel-dist
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49767658244
+          path: kernel-artifact
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod file
+      - name: Validate image formats, headers, KMI and module placement
+        run: |
+          set -euo pipefail
+          mkdir -p validation-report
+          DIST="$(find kernel-artifact -path '*/out/*/dist' -type d -print -quit)"
+          test -n "$DIST"
+          for image in boot.img vendor_kernel_boot.img dtbo.img vendor_dlkm.img system_dlkm.img; do test -s "$DIST/$image"; done
+          file "$DIST"/*.img | tee validation-report/image-file-types.txt
+          python3 - "$DIST" > validation-report/image-header-audit.txt <<'PY'
+          import hashlib, pathlib, struct, sys
+          d=pathlib.Path(sys.argv[1])
+          b=(d/'boot.img').read_bytes()
+          assert b[:8] == b'ANDROID!', 'boot.img magic mismatch'
+          version=struct.unpack_from('<I',b,40)[0]
+          kernel_size=struct.unpack_from('<I',b,8)[0]
+          ramdisk_size=struct.unpack_from('<I',b,12)[0]
+          print(f'boot.img: header_version={version} kernel_size={kernel_size} ramdisk_size={ramdisk_size} bytes={len(b)} sha256={hashlib.sha256(b).hexdigest()}')
+          assert version == 4, 'Expected Android boot header v4'
+          v=(d/'vendor_kernel_boot.img').read_bytes()
+          assert v[:8] == b'VNDRBOOT', 'vendor_kernel_boot.img magic mismatch'
+          vv=struct.unpack_from('<I',v,8)[0]
+          page=struct.unpack_from('<I',v,12)[0]
+          ramdisk=struct.unpack_from('<I',v,24)[0]
+          header=struct.unpack_from('<I',v,2096)[0]
+          dtb=struct.unpack_from('<I',v,2100)[0]
+          table=struct.unpack_from('<I',v,2112)[0]
+          entries=struct.unpack_from('<I',v,2116)[0]
+          bootconfig=struct.unpack_from('<I',v,2124)[0]
+          print(f'vendor_kernel_boot.img: header_version={vv} page_size={page} vendor_ramdisk_size={ramdisk} header_size={header} dtb_size={dtb} ramdisk_table_size={table} ramdisk_table_entries={entries} bootconfig_size={bootconfig} bytes={len(v)} sha256={hashlib.sha256(v).hexdigest()}')
+          assert vv == 4 and page == 2048 and ramdisk > 0 and dtb > 0, 'Unexpected vendor_kernel_boot header/layout'
+          dt=(d/'dtbo.img').read_bytes()
+          magic,total,hsize,esize,count,offset,pagesize,ver=struct.unpack_from('>8I',dt,0)
+          print(f'dtbo.img: magic=0x{magic:08x} total_size={total} header_size={hsize} entry_size={esize} entries={count} entries_offset={offset} page_size={pagesize} version={ver} file_bytes={len(dt)}')
+          assert magic == 0xd7b7ab1e and total <= len(dt) and count > 0, 'Invalid DTBO header'
+          for name in ['vendor_dlkm.img','system_dlkm.img']:
+              p=d/name
+              assert p.stat().st_size > 0
+              print(f'{name}: bytes={p.stat().st_size} sha256={hashlib.sha256(p.read_bytes()).hexdigest()}')
+          PY
+          strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee validation-report/kernel-release.txt
+          KERNEL_RELEASE="$(sed -n 's/^Linux version \\([^ ]*\\).*/\\1/p' validation-report/kernel-release.txt)"
+          test -n "$KERNEL_RELEASE"
+          KERNEL_KMI="$(printf '%s\\n' "$KERNEL_RELEASE" | sed -E 's/^([0-9]+\\.[0-9]+)\\.[0-9]+-(android[0-9]+-[0-9]+)-.*/\\1-\\2/')"
+          test -n "$KERNEL_KMI"
+          : > validation-report/module-vermagic.txt
+          find "$DIST" -type f -name '*.ko' -print0 | while IFS= read -r -d '' module; do
+            vermagic="$(modinfo -F vermagic "$module")"
+            printf '%s %s\\n' "$module" "$vermagic" >> validation-report/module-vermagic.txt
+          done
+          test -s validation-report/module-vermagic.txt
+          python3 - "$KERNEL_KMI" validation-report/module-vermagic.txt > validation-report/kmi-audit.txt <<'PY'
+          import pathlib, re, sys
+          kernel=sys.argv[1]
+          lines=pathlib.Path(sys.argv[2]).read_text().splitlines()
+          kmis={}
+          for line in lines:
+              path, value=line.split(' ',1)
+              m=re.match(r'([0-9]+\\.[0-9]+)\\.[0-9]+-(android[0-9]+-[0-9]+)',value)
+              if not m: raise SystemExit(f'Unparseable module vermagic: {line}')
+              kmi=f'{m.group(1)}-{m.group(2)}'
+              kmis[kmi]=kmis.get(kmi,0)+1
+          print(f'kernel_release={pathlib.Path("validation-report/kernel-release.txt").read_text().strip()}')
+          print(f'kernel_kmi={kernel}')
+          print('module_kmi_counts='+repr(kmis))
+          if set(kmis) != {kernel}: raise SystemExit('Module KMI does not match GKI kernel KMI')
+          print(f'validated_modules={sum(kmis.values())}')
+          PY
+          for list in vendor_kernel_boot.modules.load vendor_dlkm.modules.load system_dlkm.modules.load; do
+            test -s "$DIST/$list" || [[ "$list" == system_dlkm.modules.load && -f "$DIST/$list" ]]
+            printf '%s ' "$list" >> validation-report/module-placement-counts.txt
+            wc -l < "$DIST/$list" >> validation-report/module-placement-counts.txt
+          done
+          for driver in synadhd goog_touch_interface nvt_touch mali_kbase panel-boe-nt37290; do grep -q "$driver" "$DIST/vendor_dlkm.modules.load"; done
+          for driver in exynos-drm usb_f_rndis; do grep -q "$driver" "$DIST/vendor_kernel_boot.modules.load"; done
+          echo 'Required TangorPro Wi-Fi, touch, GPU/panel and USB RNDIS drivers are present in the generated module load lists.' | tee validation-report/key-driver-audit.txt
+          sudo debugfs -R 'rdump / /tmp/tangorpro-vendor-dlkm' "$DIST/vendor_dlkm.img" > validation-report/vendor-dlkm-extract.log 2>&1
+          find /tmp/tangorpro-vendor-dlkm -maxdepth 4 -type f -printf '%p %s bytes\\n' | sort > validation-report/vendor-dlkm-files.txt
+          if [[ -f /tmp/tangorpro-vendor-dlkm/etc/init.insmod.tangorpro.cfg ]]; then
+            cp /tmp/tangorpro-vendor-dlkm/etc/init.insmod.tangorpro.cfg validation-report/
+            echo 'TangorPro init.insmod config exists in generated vendor_dlkm.' >> validation-report/vendor-dlkm-config-status.txt
+          else
+            echo 'TangorPro init.insmod config is absent; it must be merged/adapted from the stock vendor_dlkm config before packaging.' | tee validation-report/vendor-dlkm-config-status.txt
+          fi
+      - name: Upload kernel validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-5.10-kernel-validation-report
+          path: validation-report/**
+          if-no-files-found: error
+          retention-days: 30
