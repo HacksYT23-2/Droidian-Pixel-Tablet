@@ -174,7 +174,8 @@ jobs:
                     cp "$meta" "factory-audit/dlkm-metadata/$part/$rel"
                   done
               fi
-            done            sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
+            done
+            sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
             stat -c "$part bytes=%s" "$image" >> factory-audit/dlkm-image-sizes.txt
           done
       - name: Summarize verified factory facts
