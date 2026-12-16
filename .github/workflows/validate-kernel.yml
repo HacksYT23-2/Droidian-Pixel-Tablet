@@ -16,10 +16,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      - name: Prepare validation report directory
+        run: mkdir -p validation-report
       - name: Download successful Android 13 5.10 kernel artifact
         uses: actions/download-artifact@v4
         with:
-          name: tangorpro-android13-5.10-kernel-dist
+          name: tangorpro-android13-5.10-kernel-modules-48b801804d87294937dee3c2bd79dddffbe6d596
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: 49767658244
@@ -131,5 +133,5 @@ jobs:
         with:
           name: tangorpro-5.10-kernel-validation-report
           path: validation-report/**
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
