@@ -56,7 +56,7 @@ jobs:
 
            -- Droidian Pixel Tablet CI <ci@users.noreply.github.com>  $(date -R)
           EOF
-          dpkg-buildpackage -us -uc -b
+          dpkg-buildpackage -us -uc -b -a arm64
           cd "$GITHUB_WORKSPACE"
           mkdir -p build-report
           find adaptation-template/google/tangorpro/packages/adaptation-google-tangorpro -type f -printf '%p %s bytes\n' | sort > build-report/template-inventory.txt
