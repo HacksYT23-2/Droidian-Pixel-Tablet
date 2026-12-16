@@ -49,6 +49,13 @@ jobs:
           Do not flash this skeleton or treat it as a ready adaptation bundle.
           EOF
           cd "$PKG"
+          cat > debian/changelog <<EOF
+          adaptation-google-tangorpro (0.1.0) unstable; urgency=medium
+
+            * Initial generated TangorPro adaptation package skeleton.
+
+          -- Droidian Pixel Tablet CI <ci@users.noreply.github.com>  $(date -R)
+          EOF
           dpkg-buildpackage -us -uc -b
           cd "$GITHUB_WORKSPACE"
           mkdir -p build-report
