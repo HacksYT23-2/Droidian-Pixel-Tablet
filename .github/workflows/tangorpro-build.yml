@@ -125,8 +125,8 @@ jobs:
             cp "$config" "build-report/configs/$(basename "$(dirname "$config")").config"
           done
           device_config="kernel/out/mixed/device-kernel/private/gs-google/.config"
-          if [[ ! -s "$device_config" ]] || ! grep -q '^CONFIG_USB_CONFIGFS_RNDIS=y
-            echo "TangorPro device config lacks modular USB RNDIS: $device_config" | tee -a build-report/halium-config-audit.txt
+          if [[ ! -s "$device_config" ]] || ! grep -q '^CONFIG_USB_CONFIGFS_RNDIS=y$' "$device_config" || ! grep -q '^CONFIG_USB_F_RNDIS=m$' "$device_config"; then
+            echo "TangorPro device config lacks CONFIG_USB_CONFIGFS_RNDIS=y and CONFIG_USB_F_RNDIS=m: $device_config" | tee -a build-report/halium-config-audit.txt
             all_configs_valid=0
           else
             echo "TangorPro device config has CONFIG_USB_CONFIGFS_RNDIS=y and CONFIG_USB_F_RNDIS=m" | tee -a build-report/halium-config-audit.txt
@@ -164,93 +164,7 @@ jobs:
             echo '## TangorPro Android 13 kernel build'
             echo '- Source branch: android-gs-tangorpro-5.10-android13-qpr3'
             echo '- This build compiles kernel and manifest-provided Google modules only.'
-            echo '- It does not prove compatibility with the CP3A.261005.002.A1 Android 17 factory vendor stack.'
+            echo '- It does not prove compatibility with the CP1A.260505.005 Android 16 factory vendor stack.'
             echo '- No 6.1 modules are used or copied into this 5.10 build.'
-            echo '- Boot packaging is blocked until exact factory kernel/vendor compatibility is established.'
-          } >> "$GITHUB_STEP_SUMMARY"
- "$device_config" || ! grep -q '^CONFIG_USB_F_RNDIS=m
-            echo "TangorPro device config lacks modular USB RNDIS: $device_config" | tee -a build-report/halium-config-audit.txt
-            all_configs_valid=0
-          else
-            echo "TangorPro device config has CONFIG_USB_CONFIGFS_RNDIS=m" | tee -a build-report/halium-config-audit.txt
-          fi
-          if [[ "$all_configs_valid" -ne 1 ]]; then
-            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
-            exit 1
-          fi
-          cat build-report/kernel-output-inventory.txt
-          cat build-report/halium-config-audit.txt
-      - name: Upload kernel and module build outputs
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-android13-5.10-kernel-modules-${{ github.sha }}
-          path: |
-            kernel/**/out/**/dist/**
-            build-report/**
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload build diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-android13-5.10-build-diagnostics-${{ github.run_id }}
-          path: |
-            build-report/**
-            kernel/**/out/**/logs/**
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Report scope and compatibility warning
-        if: always()
-        run: |
-          {
-            echo '## TangorPro Android 13 kernel build'
-            echo '- Source branch: android-gs-tangorpro-5.10-android13-qpr3'
-            echo '- This build compiles kernel and manifest-provided Google modules only.'
-            echo '- It does not prove compatibility with the CP3A.261005.002.A1 Android 17 factory vendor stack.'
-            echo '- No 6.1 modules are used or copied into this 5.10 build.'
-            echo '- Boot packaging is blocked until exact factory kernel/vendor compatibility is established.'
-          } >> "$GITHUB_STEP_SUMMARY"
- "$device_config"; then
-            echo "TangorPro device config lacks modular USB RNDIS: $device_config" | tee -a build-report/halium-config-audit.txt
-            all_configs_valid=0
-          else
-            echo "TangorPro device config has CONFIG_USB_CONFIGFS_RNDIS=m" | tee -a build-report/halium-config-audit.txt
-          fi
-          if [[ "$all_configs_valid" -ne 1 ]]; then
-            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
-            exit 1
-          fi
-          cat build-report/kernel-output-inventory.txt
-          cat build-report/halium-config-audit.txt
-      - name: Upload kernel and module build outputs
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-android13-5.10-kernel-modules-${{ github.sha }}
-          path: |
-            kernel/**/out/**/dist/**
-            build-report/**
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload build diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-android13-5.10-build-diagnostics-${{ github.run_id }}
-          path: |
-            build-report/**
-            kernel/**/out/**/logs/**
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Report scope and compatibility warning
-        if: always()
-        run: |
-          {
-            echo '## TangorPro Android 13 kernel build'
-            echo '- Source branch: android-gs-tangorpro-5.10-android13-qpr3'
-            echo '- This build compiles kernel and manifest-provided Google modules only.'
-            echo '- It does not prove compatibility with the CP3A.261005.002.A1 Android 17 factory vendor stack.'
-            echo '- No 6.1 modules are used or copied into this 5.10 build.'
-            echo '- Boot packaging is blocked until exact factory kernel/vendor compatibility is established.'
+            echo '- Boot packaging remains experimental until physical device validation.'
           } >> "$GITHUB_STEP_SUMMARY"
