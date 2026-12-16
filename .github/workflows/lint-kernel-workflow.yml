@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/tangorpro-build.yml"
-      - ".github/workflows/lint-kernel-workflow.yml"
 
 permissions:
   contents: read
