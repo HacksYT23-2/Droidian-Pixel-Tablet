@@ -37,7 +37,7 @@ Google separately lists `android-gs-tangorpro-6.1-android16`. Do not combine 5.1
 - Droidian rootfs templates: https://github.com/droidian-releng/rootfs-templates
 - Official Droidian Android API 33 GSI package: https://github.com/droidian/android-system-gsi-33-bin
 
-The official Droidian GSI rootfs recipe integrates `android-system-gsi-33:arm64` and the API 33 Hybris adaptation package. The Phosh rootfs is being built using Droidian's official rootfs builder, rather than a third-party GSI download.
+The official Droidian GSI rootfs recipe integrates `android-system-gsi-33:arm64` and the API 33 Hybris adaptation package. The package source (`https://github.com/droidian/android-system-gsi-33-bin`) identifies its upstream image as the UBports CI Halium 13.0 arm64 artifact at `https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-13.0/517/artifact/halium_halium_arm64.tar.xz`. The package extracts `android-rootfs.img` into `/var/lib/lxc/android/`. The Phosh rootfs is being built using Droidian's official rootfs builder, so this official GSI package is bundled during rootfs creation rather than downloaded from an unverified mirror.
 
 ## Factory image audit: first successful pass
 
