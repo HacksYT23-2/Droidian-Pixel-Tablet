@@ -238,3 +238,5 @@ No action on the tablet is required yet. No partition has been written.
 - CP1A kernel release is `6.1.145-android14-11-gfa1d6308d1fe-ab14691759`, matching Android 14 GKI 6.1 vendor modules. This confirms the user's reported Android 16 firmware still has a 6.1 kernel stack, not 5.10.
 - CP1A audit run #10 and Android 17 CP3A run #16 both succeeded after fixing vendor temp path and init_boot unpack path.
 - The requested 5.10 build remains a different generation. No 5.10 kernel or module set has been proven compatible with the 6.1.145 Android 16 vendor stack; packaging must preserve this compatibility warning and cannot claim a bootable tested OS.
+
+- Adaptation template run #5 `49915329354` advanced through the official generator and package metadata, then failed at dpkg build due to missing native `build-essential` and a changelog trailer that lost its required leading space in the YAML heredoc. The workflow now installs build-essential and preserves the Debian trailer indentation; retry will confirm package build.
