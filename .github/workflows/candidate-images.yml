@@ -128,7 +128,7 @@ jobs:
           sha256sum "$ROOTFS" > reports/rootfs-artifact-sha256.txt
           stat -c "rootfs_zip_bytes=%s" "$ROOTFS" > reports/rootfs-artifact-size.txt
           cp factory-audit/stock-images/boot.img factory-audit/stock-images/init_boot.img factory-audit/stock-images/dtbo.img factory-audit/stock-images/vendor_boot.img factory-audit/stock-images/vendor_kernel_boot.img factory-audit/stock-images/vendor_dlkm.img factory-audit/stock-images/system_dlkm.img factory-audit/stock-images/vbmeta.img factory-audit/stock-images/vbmeta_system.img factory-audit/stock-images/vbmeta_vendor.img candidate-images/stock-backup/
-          find adaptation-artifact -type f -name '*.deb' -exec cp {} candidate-images/ \;
+          find adaptation-artifact -type f -name '*.deb' -print0 | xargs -0 -r cp -t candidate-images/
           file candidate-images/* | tee reports/image-file-types.txt
           for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img; do
             python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "candidate-images/$image" --out "reports/unpack-$image" > "reports/header-$image.txt"
@@ -218,7 +218,7 @@ jobs:
 
           No flash/erase/slot-change command has been run by CI.
           EOF
-          sha256sum candidate-images/* > candidate-images/SHA256SUMS
+          find candidate-images -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > candidate-images/SHA256SUMS
           cat reports/image-sizes.txt
           cat reports/android-boot-header-v4.txt
           cat reports/vendor-boot-header-v4.txt
