@@ -125,7 +125,14 @@ jobs:
             cp "$config" "build-report/configs/$rel"
           done
           device_config="kernel/out/mixed/android13-5.10/gs-google/.config"
-          if [[ ! -s "$device_config" ]] || ! grep -q '^CONFIG_USB_CONFIGFS_RNDIS=m            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
+          if [[ ! -s "$device_config" ]] || ! grep -q '^CONFIG_USB_CONFIGFS_RNDIS=m$' "$device_config"; then
+            echo "TangorPro device config lacks modular USB RNDIS: $device_config" | tee -a build-report/halium-config-audit.txt
+            all_configs_valid=0
+          else
+            echo "TangorPro device config has CONFIG_USB_CONFIGFS_RNDIS=m" | tee -a build-report/halium-config-audit.txt
+          fi
+          if [[ "$all_configs_valid" -ne 1 ]]; then
+            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
             exit 1
           fi
           cat build-report/kernel-output-inventory.txt
