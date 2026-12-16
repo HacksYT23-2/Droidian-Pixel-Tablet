@@ -129,7 +129,7 @@ jobs:
             dumpe2fs -h "$image" > "factory-audit/$part-filesystem-header.txt" 2>&1
             mkdir -p "$RUNNER_TEMP/$part"
             debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "factory-audit/$part-extract.log" 2>&1
-            find "$RUNNER_TEMP/$part" -type f \\( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \\) -print | sort > "factory-audit/$part-modules.txt"
+            find "$RUNNER_TEMP/$part" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort > "factory-audit/$part-modules.txt"
             while IFS= read -r module; do
               [[ -n "$module" ]] || continue
               echo "===== $module =====" >> "factory-audit/$part-module-vermagic.txt"
