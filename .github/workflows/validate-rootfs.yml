@@ -54,6 +54,7 @@ jobs:
           sudo debugfs -R 'dump /var/lib/dpkg/status /tmp/droidian-dpkg-status' /tmp/droidian-rootfs.img > ../validation-report/dpkg-status-extract.log 2>&1
           grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
           sudo debugfs -R 'dump /var/lib/lxc/android/android-rootfs.img /tmp/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-extract.log 2>&1
+          sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/android-rootfs.img
           file /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-file-type.txt
           sha256sum /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-sha256.txt
           stat -c 'halium_gsi_image_bytes=%s' /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-size.txt
