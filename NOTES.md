@@ -94,6 +94,15 @@ This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 /
 - Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175`: success. Corrected kernel-release regex, unpacked all split boot images, extracted both DLKM images and recorded module counts/vermagic.
 - Run #7 `49768850384`: checksum and archive inventory succeeded; vendor.img was identified as an ext filesystem, but the vendor metadata extraction failed because the destination subdirectories for `debugfs rdump` had not been created. Run #8 is queued with explicit destination directories.
 
+## Successful generic Phosh rootfs validation
+
+- Rootfs validation run #7 `49772799396` passed the rootfs archive checksum and ZIP integrity checks.
+- Extracted `data/rootfs.img`: ext4, 4,395,? bytes (see report); `e2fsck -fn` passed all five filesystem checks.
+- Embedded `/var/lib/lxc/android/android-rootfs.img`: ext filesystem image, 425,861,120 bytes; `e2fsck -fn` passed.
+- Installed packages confirmed: `droidian-phosh-full`, `phosh`, `phoc`, `phosh-mobile-settings`, `phosh-osk-stevia`, `adaptation-hybris-api33`, `adaptation-hybris-api33-phone`, and `android-system-gsi-33`.
+- Phosh executable paths include `/usr/bin/phosh-session` and `/usr/libexec/phosh`; Phoc binary is `/usr/bin/phoc`.
+- Validation report artifact ID: `16985698128`. This confirms the generic Phosh rootfs is real and internally consistent; it is still not TangorPro-specific.
+
 ## Successful 5.10 kernel build and validation
 
 - Kernel build run #18 `49767658244` completed successfully from Google's Android 13 TangorPro 5.10 manifest branch. Artifact ID: `16985543168`, name `tangorpro-android13-5.10-kernel-modules-48b801804d87294937dee3c2bd79dddffbe6d596`.
