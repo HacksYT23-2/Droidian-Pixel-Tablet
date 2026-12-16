@@ -12,10 +12,12 @@ permissions:
 
 jobs:
   validate:
-    name: Validate official Phosh API 33 rootfs artifact
+    name: Validate Phosh rootfs and embedded Halium GSI
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      - name: Prepare report directory
+        run: mkdir -p validation-report
       - name: Download rootfs artifact from successful build
         uses: actions/download-artifact@v4
         with:
@@ -28,10 +30,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends e2fsprogs
-      - name: Verify artifact checksums and ZIP integrity
+      - name: Verify archive, ext4 rootfs, Phosh packages and GSI
         run: |
           set -euo pipefail
-          mkdir -p validation-report
           find rootfs-artifact -type f -printf '%p %s bytes\\n' | sort | tee validation-report/files.txt
           file rootfs-artifact/* | tee validation-report/file-types.txt
           cd rootfs-artifact
@@ -41,12 +42,13 @@ jobs:
           test -n "$ROOTFS"
           unzip -t "$ROOTFS" > ../validation-report/rootfs-zip-integrity.txt
           unzip -Z1 "$ROOTFS" > ../validation-report/rootfs-archive-contents.txt
-          grep -Ei 'android-rootfs|rootfs\\.img|system\\.img|boot\\.img|META-INF' ../validation-report/rootfs-archive-contents.txt | head -100 > ../validation-report/rootfs-key-files.txt || true
+          grep -Ei 'android-rootfs|rootfs[.]img|system[.]img|boot[.]img|META-INF' ../validation-report/rootfs-archive-contents.txt | head -100 > ../validation-report/rootfs-key-files.txt || true
           sha256sum "$ROOTFS" | tee ../validation-report/rootfs-sha256.txt
           stat -c 'rootfs_archive_bytes=%s' "$ROOTFS" | tee ../validation-report/rootfs-size.txt
           unzip -p "$ROOTFS" data/rootfs.img > /tmp/droidian-rootfs.img
           file /tmp/droidian-rootfs.img | tee ../validation-report/rootfs-image-file-type.txt
           dumpe2fs -h /tmp/droidian-rootfs.img > ../validation-report/rootfs-filesystem-header.txt 2>&1
+          e2fsck -fn /tmp/droidian-rootfs.img > ../validation-report/rootfs-e2fsck.txt 2>&1
           sha256sum /tmp/droidian-rootfs.img | tee ../validation-report/rootfs-image-sha256.txt
           stat -c 'rootfs_image_bytes=%s' /tmp/droidian-rootfs.img | tee ../validation-report/rootfs-image-size.txt
           sudo debugfs -R 'stat /var/lib/lxc/android/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-stat.txt 2>&1
@@ -56,11 +58,12 @@ jobs:
           sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/phosh.list /tmp/phoc.list
           python3 - <<'PY'
           import re
-          text=open('/tmp/droidian-dpkg-status').read()
-          stanzas=text.split('\n\n')
-          for package in ('phosh','phoc'):
-              ok=any(re.search(r'^Package: '+re.escape(package)+r'$',s,re.M) and 'Status: install ok installed' in s for s in stanzas)
-              if not ok: raise SystemExit(f'{package} is not installed in the generated rootfs')
+          text = open('/tmp/droidian-dpkg-status').read()
+          stanzas = text.split('\n\n')
+          for package in ('phosh', 'phoc'):
+              found = any(re.search(r'^Package: ' + re.escape(package) + r'$', stanza, re.M) and 'Status: install ok installed' in stanza for stanza in stanzas)
+              if not found:
+                  raise SystemExit(f'{package} is not installed in the generated rootfs')
           PY
           grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33|phosh|phoc|squeekboard|phosh-mobile-settings)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
           cp /tmp/phosh.list ../validation-report/phosh-files.txt
@@ -68,48 +71,17 @@ jobs:
           if grep -E '/(phosh|phosh-session)$' /tmp/phosh.list > ../validation-report/phosh-binary-paths.txt; then :; else echo 'No phosh executable path matched' > ../validation-report/phosh-binary-paths.txt; fi
           if grep -E '/phoc$' /tmp/phoc.list > ../validation-report/phoc-binary-paths.txt; then :; else echo 'No phoc executable path matched' > ../validation-report/phoc-binary-paths.txt; fi
           sudo debugfs -R 'dump /var/lib/lxc/android/android-rootfs.img /tmp/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-extract.log 2>&1
-          sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/android-rootfs.img
+          sudo chown "$USER":"$USER" /tmp/android-rootfs.img
           file /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-file-type.txt
+          e2fsck -fn /tmp/android-rootfs.img > ../validation-report/halium-gsi-e2fsck.txt 2>&1
           sha256sum /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-sha256.txt
           stat -c 'halium_gsi_image_bytes=%s' /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-size.txt
-          echo 'Archive integrity and published SHA256SUMS checks passed.'
+          echo 'Archive checksums, ZIP integrity, ext4 filesystem checks and installed Phosh/GSI package checks passed.'
       - name: Upload validation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tangorpro-phosh-rootfs-validation-report
           path: validation-report/**
-          if-no-files-found: error
-          retention-days: 30
- /tmp/phosh.list > ../validation-report/phosh-binary-paths.txt
-          grep -E '/phoc          grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
-          sudo debugfs -R 'dump /var/lib/lxc/android/android-rootfs.img /tmp/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-extract.log 2>&1
-          sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/android-rootfs.img
-          file /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-file-type.txt
-          sha256sum /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-sha256.txt
-          stat -c 'halium_gsi_image_bytes=%s' /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-size.txt
-          echo 'Archive integrity and published SHA256SUMS checks passed.'
-      - name: Upload validation report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-phosh-rootfs-validation-report
-          path: validation-report/**
-          if-no-files-found: error
-          retention-days: 30
- /tmp/phoc.list > ../validation-report/phoc-binary-paths.txt
-          grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
-          sudo debugfs -R 'dump /var/lib/lxc/android/android-rootfs.img /tmp/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-extract.log 2>&1
-          sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/android-rootfs.img
-          file /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-file-type.txt
-          sha256sum /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-sha256.txt
-          stat -c 'halium_gsi_image_bytes=%s' /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-size.txt
-          echo 'Archive integrity and published SHA256SUMS checks passed.'
-      - name: Upload validation report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-phosh-rootfs-validation-report
-          path: validation-report/**
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
