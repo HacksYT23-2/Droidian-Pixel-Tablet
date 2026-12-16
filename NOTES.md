@@ -94,6 +94,21 @@ This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 /
 - Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175`: success. Corrected kernel-release regex, unpacked all split boot images, extracted both DLKM images and recorded module counts/vermagic.
 - Run #7 `49768850384`: checksum and archive inventory succeeded; vendor.img was identified as an ext filesystem, but the vendor metadata extraction failed because the destination subdirectories for `debugfs rdump` had not been created. Run #8 is queued with explicit destination directories.
 
+## Preliminary CP3A vendor/HAL inspection
+
+Run #8 `49768874185` extracted most vendor metadata before failing on ownership preservation in `debugfs rdump`. The files are present in its diagnostic artifact and were inspected locally. The retry now runs `debugfs` as root and checks the correct nested VINTF path.
+
+Observed:
+- Device manifest `target-level="7"`. Google's FCM table maps level 7 to Android 13/T. This is encouraging for using the official Halium 13/API33 GSI with the vendor interface, although the actual GSI boot still needs validation.
+- Graphics service is `android.hardware.graphics.composer3` AIDL version 5; allocator is AIDL version 2. Android introduced the AIDL HWC3 interface in Android 13. Upstream libhybris has an AIDL composer3 path for Android 13+, but the exact Droidian/libhybris build and service-version compatibility must be validated.
+- Google display extension `com.google.hardware.pixel.display` is present.
+- Touch service `com.google.input.ITouchContextService` is present. Stock vendor modules include `goog_touch_interface.ko` and `nvt_touch.ko`.
+- Stock vendor module `synadhd.ko` is the Wi-Fi driver candidate; the VINTF manifest includes Wi-Fi supplicant and hostapd services.
+- `init.gs201.rc` starts the display initialization service and waits for common vendor modules to load.
+- `init.gs201.usb.rc` configures USB gadget functions including RNDIS, a promising path for SSH over USB networking.
+
+This is configuration evidence only, not proof that display, touch or Wi-Fi work under Droidian. Compare these services and module requirements with the Android 16 CP1A factory package and the built 5.10 module set.
+
 ## Kernel build
 
 Workflow: `.github/workflows/tangorpro-build.yml`
