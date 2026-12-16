@@ -72,6 +72,21 @@ jobs:
               s = s[:line_end + 1] + insertion + s[line_end + 1:]
               p.write_text(s)
           print(p.read_text())
+          p2 = Path('rootfs-templates/droidian_phosh.yaml')
+          s2 = p2.read_text()
+          block = '\\n'.join([
+              '  - action: apt',
+              '    chroot: true',
+              '    description: install droidian-extras',
+              '    packages:',
+              '      - droidian-extras',
+          ]) + chr(10)
+          if block not in s2:
+              raise SystemExit('Optional droidian-extras package block not found; refusing to alter unknown Phosh recipe')
+          s2 = s2.replace(block, '  # Optional droidian-extras omitted: its current Qt5/Qt6 extras dependency set is not resolvable from the official next + Trixie archives.\\n', 1)
+          p2.write_text(s2)
+          print('Patched droidian_phosh.yaml: omitted only optional droidian-extras; kept droidian-phosh-full, phone packages, GSI and devtools.')
+          print(s2)
           PY
       - name: Pull official ARM64 rootfs builder
         run: docker pull quay.io/droidian/rootfs-builder:next-arm64
