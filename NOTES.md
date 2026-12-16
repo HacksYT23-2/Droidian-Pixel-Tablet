@@ -222,3 +222,5 @@ No action on the tablet is required yet. No partition has been written.
 - Droidian's official guide states the adaptation package must contain device-specific configs/custom binaries/scripts; its kernel guide requires a Halium-compliant kernel and proper initramfs. Generic API33 rootfs needs a real TangorPro adaptation and matching boot images before installation.
 - Factory audit #16 `49914492710` (Android 17 CP3A) and #10 `49914481785` (Android 16 CP1A) are still in progress with corrected inspection/unpack paths.
 - No tablet partition has been written. No device-specific flashable package has been produced yet.
+
+- Adaptation template workflow commit `b2a7ed052907b0c3df10984a19086193b417a4ce` now also triggers on NOTES updates so the generated package skeleton build can be exercised automatically.
