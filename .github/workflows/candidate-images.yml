@@ -69,7 +69,7 @@ jobs:
       - name: Repack boot and vendor_boot with Halium initramfs
         run: |
           set -euo pipefail
-          mkdir -p candidate-images reports
+          mkdir -p candidate-images reports candidate-images/stock-backup
           DIST="$(find kernel-artifact -type f -name 'vendor_kernel_boot.img' -print -quit | xargs dirname)"
           test -s "$DIST/boot.img"
           test -s "$DIST/vendor_kernel_boot.img"
@@ -118,7 +118,9 @@ jobs:
           cp "$DIST/vendor_kernel_boot.modules.load" reports/5.10-early-modules.load
           ROOTFS="$(find rootfs-artifact -type f -name 'droidian-*.zip' -print -quit)"
           test -s "$ROOTFS"
-          cp "$ROOTFS" candidate-images/droidian-phosh-rootfs-api33.zip
+          sha256sum "$ROOTFS" > reports/rootfs-artifact-sha256.txt
+          stat -c "rootfs_zip_bytes=%s" "$ROOTFS" > reports/rootfs-artifact-size.txt
+          cp factory-audit/stock-images/boot.img factory-audit/stock-images/init_boot.img factory-audit/stock-images/dtbo.img factory-audit/stock-images/vendor_boot.img factory-audit/stock-images/vendor_kernel_boot.img factory-audit/stock-images/vendor_dlkm.img factory-audit/stock-images/system_dlkm.img factory-audit/stock-images/vbmeta.img factory-audit/stock-images/vbmeta_system.img factory-audit/stock-images/vbmeta_vendor.img candidate-images/stock-backup/
           find adaptation-artifact -type f -name '*.deb' -exec cp {} candidate-images/ \;
           file candidate-images/* | tee reports/image-file-types.txt
           for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img dtbo.img; do
@@ -132,18 +134,19 @@ jobs:
           python3 - <<'PY'
           import os
           limits={
-              'boot.img':64*1024*1024,
-              'init_boot.img':8*1024*1024,
-              'vendor_boot.img':64*1024*1024,
-              'vendor_kernel_boot.img':64*1024*1024,
-              'dtbo.img':16*1024*1024,
-              'vendor_dlkm.img':64*1024*1024,
-              'system_dlkm.img':64*1024*1024,
+              'boot.img':'boot.img',
+              'init_boot.img':'init_boot.img',
+              'vendor_boot.img':'vendor_boot.img',
+              'vendor_kernel_boot.img':'vendor_kernel_boot.img',
+              'dtbo.img':'dtbo.img',
+              'vendor_dlkm.img':'vendor_dlkm.img',
+              'system_dlkm.img':'system_dlkm.img',
           }
-          for name,limit in limits.items():
-              size=os.path.getsize('candidate-images/'+name)
-              if size>limit:
-                  raise SystemExit(f'{name} is {size} bytes, over assumed partition limit {limit}')
+          for name,stock_name in limits.items():
+              candidate_size=os.path.getsize('candidate-images/'+name)
+              stock_size=os.path.getsize('candidate-images/stock-backup/'+stock_name)
+              if candidate_size>stock_size:
+                  raise SystemExit(f'{name} is {candidate_size} bytes, exceeds stock image size {stock_size}')
           PY
           sha256sum candidate-images/* > candidate-images/SHA256SUMS
           cp reports/image-sizes.txt candidate-images/IMAGE_SIZES.txt
@@ -176,12 +179,18 @@ jobs:
           fastboot flash vendor_boot vendor_boot.img
           fastboot flash vendor_kernel_boot vendor_kernel_boot.img
 
+          Disable AVB verification on the CP1A chain before flashing custom images:
+          fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
+          fastboot --disable-verity --disable-verification flash vbmeta_system vbmeta_system.img
+          fastboot --disable-verity --disable-verification flash vbmeta_vendor vbmeta_vendor.img
+
           Reboot to fastbootd for dynamic partitions:
           fastboot reboot fastboot
           fastboot flash vendor_dlkm vendor_dlkm.img
           fastboot flash system_dlkm system_dlkm.img
 
-          Then boot OrangeFox recovery and sideload droidian-phosh-rootfs-api33.zip
+          Then boot OrangeFox recovery and sideload the separately published generic
+          Phosh rootfs ZIP (its SHA-256 is in reports/rootfs-artifact-sha256.txt)
           to install the rootfs into userdata. Do not boot before the custom kernel images
           are in place. The generic rootfs ZIP's own setup script must be inspected for
           any generic kernel flash actions before installation.
@@ -189,7 +198,9 @@ jobs:
           ## Recovery
           If the candidate fails to boot, return to bootloader with Volume Down + Power.
           Restore the saved images for every partition listed above using fastboot/fastbootd.
-          If the backup is incomplete, use the matching Google CP1A.260505.005 factory
+          First restore the stock-backup images in this package for all changed partitions,
+          including stock vbmeta. If the backup is incomplete, use the matching Google
+          CP1A.260505.005 factory
           package and its official flash-all script; factory flashing normally wipes userdata.
           Keep the bootloader unlocked; do not relock on modified images.
 
