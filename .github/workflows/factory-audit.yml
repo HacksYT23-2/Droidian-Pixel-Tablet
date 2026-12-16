@@ -102,9 +102,11 @@ jobs:
           sudo debugfs -R 'rdump /bin/hw factory-audit/vendor-inspection/bin-hw' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/bin-hw-extract.log 2>&1
           sudo debugfs -R 'rdump /lib64/hw factory-audit/vendor-inspection/lib64-hw' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/lib64-hw-extract.log 2>&1
           sudo debugfs -R 'dump /bin/init.display.sh factory-audit/vendor-inspection/init.display.sh' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-display-extract.log 2>&1
+          sudo debugfs -R 'dump /build.prop factory-audit/vendor-inspection/build.prop' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/build-prop-extract.log 2>&1
           sudo debugfs -R 'dump /bin/insmod.sh factory-audit/vendor-inspection/insmod.sh' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/insmod-extract.log 2>&1
           sudo debugfs -R 'dump /etc/init.common.cfg factory-audit/vendor-inspection/init.common.cfg' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-common-config-extract.log 2>&1
           sudo chown -R "$USER":"$USER" factory-audit/vendor-inspection
+          test -s factory-audit/vendor-inspection/build.prop
           test -s factory-audit/vendor-inspection/init.display.sh
           test -s factory-audit/vendor-inspection/insmod.sh
           test -s factory-audit/vendor-inspection/init.common.cfg
@@ -147,6 +149,9 @@ jobs:
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/boot.img --out factory-audit/unpacked-boot
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/vendor_boot.img --out factory-audit/unpacked-vendor-boot
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/vendor_kernel_boot.img --out factory-audit/unpacked-vendor-kernel-boot
+          python3 "$RUNNER_TEMP/unpack_bootimg.py" --boot_img factory-audit/stock-images/init_boot.img --out factory-audit/unpacked-init-boot
+          file factory-audit/unpacked-init-boot/ramdisk > factory-audit/init-boot-ramdisk-type.txt
+          strings -a factory-audit/unpacked-init-boot/ramdisk | grep -Ei 'primary_panel_drv|panel|display' > factory-audit/init-boot-panel-strings.txt || true
           find factory-audit/unpacked-boot factory-audit/unpacked-vendor-boot factory-audit/unpacked-vendor-kernel-boot -type f -printf '%p %s bytes\\n' | sort | tee factory-audit/unpacked-files.txt
           strings -a factory-audit/unpacked-boot/kernel | grep -oE '(^|[^0-9])[0-9][.][0-9]+[.][0-9]+-android[0-9]+-[0-9]+-g[0-9a-f]+-ab[0-9]+' | sed 's/^[^0-9]//' | sort -u | tee factory-audit/kernel-release-candidates.txt
           grep -E '^[0-9][.][0-9]+[.][0-9]+-android' factory-audit/kernel-release-candidates.txt
