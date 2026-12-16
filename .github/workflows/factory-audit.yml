@@ -101,6 +101,12 @@ jobs:
           sudo debugfs -R 'rdump /etc/permissions factory-audit/vendor-inspection/permissions' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/permissions-extract.log 2>&1
           sudo debugfs -R 'rdump /bin/hw factory-audit/vendor-inspection/bin-hw' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/bin-hw-extract.log 2>&1
           sudo debugfs -R 'rdump /lib64/hw factory-audit/vendor-inspection/lib64-hw' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/lib64-hw-extract.log 2>&1
+          sudo debugfs -R 'dump /bin/init.display.sh factory-audit/vendor-inspection/init.display.sh' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-display-extract.log 2>&1
+          sudo debugfs -R 'dump /bin/insmod.sh factory-audit/vendor-inspection/insmod.sh' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/insmod-extract.log 2>&1
+          sudo debugfs -R 'dump /etc/init.common.cfg factory-audit/vendor-inspection/init.common.cfg' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-common-config-extract.log 2>&1
+          test -s factory-audit/vendor-inspection/init.display.sh
+          test -s factory-audit/vendor-inspection/insmod.sh
+          test -s factory-audit/vendor-inspection/init.common.cfg
           find factory-audit/vendor-inspection -type f -printf '%p %s bytes\\n' | sort > factory-audit/vendor-inspection/file-inventory.txt
           grep -RInE 'display|touch|wlan|wifi|bluetooth|usb|drm|panel|camera|composer|graphics|power' factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions > factory-audit/vendor-inspection/hardware-reference-hits.txt || true
           test -s factory-audit/vendor-inspection/vintf/vintf/manifest.xml
@@ -158,6 +164,13 @@ jobs:
               echo "===== $module =====" >> "factory-audit/$part-module-vermagic.txt"
               modinfo -F vermagic "$module" >> "factory-audit/$part-module-vermagic.txt" 2>&1 || true
             done < "factory-audit/$part-modules.txt"
+            mkdir -p "factory-audit/dlkm-metadata/$part"
+            find "$RUNNER_TEMP/$part/etc" "$RUNNER_TEMP/$part/lib/modules" -type f \\( -name "*.cfg" -o -name "modules.load" -o -name "modules.blocklist" -o -name "modules.dep" -o -name "modules.alias" -o -name "modules.softdep" -o -name "modules.order" -o -name "modules.symbols" \\) -print0 |
+              while IFS= read -r -d "" meta; do
+                rel="${meta#"$RUNNER_TEMP/$part"/}"
+                mkdir -p "factory-audit/dlkm-metadata/$part/$(dirname "$rel")"
+                cp "$meta" "factory-audit/dlkm-metadata/$part/$rel"
+              done
             sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
             stat -c "$part bytes=%s" "$image" >> factory-audit/dlkm-image-sizes.txt
           done
