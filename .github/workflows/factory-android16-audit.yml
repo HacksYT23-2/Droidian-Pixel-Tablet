@@ -96,14 +96,14 @@ jobs:
           fi
           mkdir -p factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions factory-audit/vendor-inspection/bin-hw factory-audit/vendor-inspection/lib64-hw
           debugfs -R 'ls -l /etc/vintf' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/vintf-directory.txt 2>&1
-          debugfs -R 'rdump /etc/vintf factory-audit/vendor-inspection/vintf' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/vintf-extract.log 2>&1
-          debugfs -R 'rdump /etc/init factory-audit/vendor-inspection/init' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/init-extract.log 2>&1
-          debugfs -R 'rdump /etc/permissions factory-audit/vendor-inspection/permissions' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/permissions-extract.log 2>&1
-          debugfs -R 'rdump /bin/hw factory-audit/vendor-inspection/bin-hw' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/bin-hw-extract.log 2>&1
-          debugfs -R 'rdump /lib64/hw factory-audit/vendor-inspection/lib64-hw' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/lib64-hw-extract.log 2>&1
+          sudo debugfs -R 'rdump /etc/vintf factory-audit/vendor-inspection/vintf' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/vintf-extract.log 2>&1
+          sudo debugfs -R 'rdump /etc/init factory-audit/vendor-inspection/init' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/init-extract.log 2>&1
+          sudo debugfs -R 'rdump /etc/permissions factory-audit/vendor-inspection/permissions' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/permissions-extract.log 2>&1
+          sudo debugfs -R 'rdump /bin/hw factory-audit/vendor-inspection/bin-hw' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/bin-hw-extract.log 2>&1
+          sudo debugfs -R 'rdump /lib64/hw factory-audit/vendor-inspection/lib64-hw' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/lib64-hw-extract.log 2>&1
           find factory-audit/vendor-inspection -type f -printf '%p %s bytes\\n' | sort > factory-audit/vendor-inspection/file-inventory.txt
           grep -RInE 'display|touch|wlan|wifi|bluetooth|usb|drm|panel|camera|composer|graphics|power' factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions > factory-audit/vendor-inspection/hardware-reference-hits.txt || true
-          test -s factory-audit/vendor-inspection/vintf/manifest.xml
+          test -s factory-audit/vendor-inspection/vintf/vintf/manifest.xml
       - name: Inspect boot image headers and partition image types
         run: |
           set -euo pipefail
@@ -151,7 +151,7 @@ jobs:
             file "$image" | tee "factory-audit/$part-file-type.txt"
             dumpe2fs -h "$image" > "factory-audit/$part-filesystem-header.txt" 2>&1
             mkdir -p "$RUNNER_TEMP/$part"
-            debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "factory-audit/$part-extract.log" 2>&1
+            sudo debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "factory-audit/$part-extract.log" 2>&1
             find "$RUNNER_TEMP/$part" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort > "factory-audit/$part-modules.txt"
             while IFS= read -r module; do
               [[ -n "$module" ]] || continue
