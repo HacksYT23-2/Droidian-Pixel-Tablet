@@ -1,0 +1,122 @@
+name: Audit official TangorPro factory image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/factory-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tangorpro-factory-audit
+  cancel-in-progress: false
+
+jobs:
+  factory:
+    name: Download, verify and inspect Google factory package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet
+          df -h /
+      - name: Download official Google factory image
+        env:
+          FACTORY_URL: https://dl.google.com/dl/android/aosp/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip
+          FACTORY_SHA256: 09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2
+        run: |
+          set -euo pipefail
+          mkdir -p factory-audit
+          curl --fail --location --retry 5 --retry-all-errors --continue-at - "$FACTORY_URL" -o /tmp/tangorpro-factory.zip
+          echo "$FACTORY_SHA256  /tmp/tangorpro-factory.zip" | sha256sum --check --strict
+          stat -c 'factory_zip_bytes=%s' /tmp/tangorpro-factory.zip | tee factory-audit/download.txt
+          sha256sum /tmp/tangorpro-factory.zip | tee -a factory-audit/download.txt
+          echo "factory_url=$FACTORY_URL" >> factory-audit/download.txt
+      - name: Inventory factory package and extract boot components
+        run: |
+          set -euo pipefail
+          unzip -Z1 /tmp/tangorpro-factory.zip | tee factory-audit/outer-archive-files.txt
+          IMAGE_MEMBER="$(unzip -Z1 /tmp/tangorpro-factory.zip | grep -E '(^|/)image-tangorpro-[^/]+\.zip$' | head -n1)"
+          test -n "$IMAGE_MEMBER"
+          echo "inner_image_archive=$IMAGE_MEMBER" | tee factory-audit/package-selection.txt
+          unzip -p /tmp/tangorpro-factory.zip "$IMAGE_MEMBER" > /tmp/tangorpro-images.zip
+          unzip -Z1 /tmp/tangorpro-images.zip | tee factory-audit/inner-archive-files.txt
+          mkdir -p factory-audit/stock-images
+          for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img dtbo.img vbmeta.img vbmeta_system.img vbmeta_vendor.img; do
+            if unzip -Z1 /tmp/tangorpro-images.zip | grep -Fxq "$image"; then
+              unzip -p /tmp/tangorpro-images.zip "$image" > "factory-audit/stock-images/$image"
+              stat -c "$image %s bytes" "factory-audit/stock-images/$image" >> factory-audit/image-sizes.txt
+              sha256sum "factory-audit/stock-images/$image" >> factory-audit/image-sha256.txt
+            fi
+          done
+          for metadata in android-info.txt fastboot-info.txt flash-all.sh flash-all.bat; do
+            if unzip -Z1 /tmp/tangorpro-factory.zip | grep -Fxq "$metadata"; then
+              unzip -p /tmp/tangorpro-factory.zip "$metadata" > "factory-audit/$metadata"
+            fi
+          done
+          test -s factory-audit/stock-images/boot.img
+          test -s factory-audit/stock-images/vendor_boot.img
+      - name: Inspect boot image headers and embedded kernel release
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, struct, hashlib
+          from pathlib import Path
+          root=Path('factory-audit/stock-images')
+          out=[]
+          def inspect(name):
+              p=root/name
+              if not p.exists(): return
+              b=p.read_bytes()
+              magic=b[:8]
+              out.append(f'{name}: bytes={len(b)} sha256={hashlib.sha256(b).hexdigest()} magic={magic!r}')
+              if magic==b'ANDROID!':
+                  hv=struct.unpack_from('<I',b,40)[0]
+                  out.append(f'  android_boot_header_version={hv}')
+                  if hv>=3: out.append(f'  kernel_size={struct.unpack_from("<I",b,8)[0]} ramdisk_size={struct.unpack_from("<I",b,12)[0]} header_size={struct.unpack_from("<I",b,20)[0]}')
+              elif magic==b'VNDRBOOT':
+                  hv=struct.unpack_from('<I',b,8)[0]
+                  out.append(f'  vendor_boot_header_version={hv} page_size={struct.unpack_from("<I",b,12)[0]} kernel_addr={struct.unpack_from("<I",b,16)[0]} ramdisk_addr={struct.unpack_from("<I",b,20)[0]}')
+              elif b[:4]==b'AVB0': out.append('  image_type=Android Verified Boot vbmeta')
+              elif len(b)>=4 and struct.unpack_from('<I',b,0)[0]==0xed26ff3a: out.append('  image_type=Android sparse image')
+              elif len(b)>=4 and struct.unpack_from('>I',b,0)[0]==0xd7b7ab1e: out.append('  image_type=DTBO')
+          for name in sorted(os.listdir(root)): inspect(name)
+          Path('factory-audit/boot-header-report.txt').write_text('\n'.join(out)+'\n')
+          PY
+          cat factory-audit/boot-header-report.txt
+      - name: Unpack boot images with AOSP tooling and identify kernel release
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg /tmp/mkbootimg
+          python3 /tmp/mkbootimg/unpack_bootimg.py --boot_img factory-audit/stock-images/boot.img --out factory-audit/unpacked-boot
+          python3 /tmp/mkbootimg/unpack_bootimg.py --boot_img factory-audit/stock-images/vendor_boot.img --out factory-audit/unpacked-vendor-boot
+          find factory-audit/unpacked-boot factory-audit/unpacked-vendor-boot -maxdepth 1 -type f -printf '%p %s bytes\\n' | sort | tee factory-audit/unpacked-files.txt
+          if [ -f factory-audit/unpacked-boot/kernel ]; then
+            strings -a factory-audit/unpacked-boot/kernel | grep -m5 -E 'Linux version [0-9]|android[0-9]+' | tee factory-audit/kernel-release-candidates.txt || true
+          fi
+          if [ -f factory-audit/unpacked-vendor-boot/vendor_ramdisk ]; then
+            file factory-audit/unpacked-vendor-boot/vendor_ramdisk >> factory-audit/unpacked-files.txt
+          fi
+      - name: Summarize release compatibility facts
+        if: always()
+        run: |
+          {
+            echo '## Factory image audit'
+            echo '- Requested factory identifier: CP3A.261005.002.A1'
+            echo '- Google factory page lists this package as Android 17, not Android 16.'
+            echo '- Expected SHA-256 verified against Google published checksum before extraction.'
+            echo '- This audit does not flash or modify any device.'
+            echo '- Do not pair Android 13 / 5.10 modules with Android 16/17 vendor modules.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload factory audit and stock boot components
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp3a-261005-002-a1-factory-audit
+          path: factory-audit/**
+          if-no-files-found: error
+          retention-days: 30
