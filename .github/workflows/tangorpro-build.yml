@@ -88,7 +88,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          mkdir -p build-report
+          mkdir -p build-report/configs
           find kernel -path '*/out/*' -type f -printf '%p %s bytes\\n' | sort > build-report/kernel-output-inventory.txt
           find kernel -path '*/out/*' -name '.config' -type f -print > build-report/config-files.txt
           mapfile -t configs < build-report/config-files.txt
@@ -97,11 +97,12 @@ jobs:
             exit 1
           fi
           : > build-report/halium-config-audit.txt
-          valid_config=0
+          all_configs_valid=1
+          required_y=(CONFIG_CGROUPS CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_NAMESPACES CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_SYSVIPC CONFIG_DEVTMPFS CONFIG_VT CONFIG_MODULES CONFIG_DEVPTS_MULTIPLE_INSTANCES CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_MASS_STORAGE CONFIG_INIT_STACK_ALL_ZERO CONFIG_ANDROID_BINDER_IPC CONFIG_NET_NS CONFIG_VETH CONFIG_BRIDGE CONFIG_TUN CONFIG_FUSE_FS CONFIG_OVERLAY_FS CONFIG_SECCOMP CONFIG_BLK_DEV_LOOP CONFIG_EXT4_FS CONFIG_F2FS_FS)
           for config in "${configs[@]}"; do
             echo "===== $config =====" | tee -a build-report/halium-config-audit.txt
             all_required=1
-            for option in CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_PID_NS CONFIG_USER_NS; do
+            for option in "${required_y[@]}"; do
               if grep -q "^$option=y$" "$config"; then
                 echo "$option=y" | tee -a build-report/halium-config-audit.txt
               else
@@ -109,11 +110,27 @@ jobs:
                 all_required=0
               fi
             done
-            if grep -E '^(CONFIG_ANDROID_BINDER_IPC|CONFIG_ANDROID_BINDERFS|CONFIG_TUN|CONFIG_FUSE_FS|CONFIG_OVERLAY_FS)=' "$config" >> build-report/halium-config-audit.txt; then :; else echo 'No optional binder/tun/filesystem config lines found' >> build-report/halium-config-audit.txt; fi
-            if [[ "$all_required" -eq 1 ]]; then valid_config=1; fi
+            if grep -q '^CONFIG_USB_CONFIGFS_RNDIS=[ym]$' "$config"; then
+              grep '^CONFIG_USB_CONFIGFS_RNDIS=' "$config" | tee -a build-report/halium-config-audit.txt
+            else
+              echo 'CONFIG_USB_CONFIGFS_RNDIS=MISSING_OR_DISABLED' | tee -a build-report/halium-config-audit.txt
+              all_required=0
+            fi
+            for option in CONFIG_ANDROID_BINDERFS CONFIG_ANDROID_PARANOID_NETWORK; do
+              if grep -q "^$option=y$" "$config"; then
+                echo "$option=UNEXPECTEDLY_ENABLED" | tee -a build-report/halium-config-audit.txt
+                all_required=0
+              else
+                echo "$option=disabled" | tee -a build-report/halium-config-audit.txt
+              fi
+            done
+            if [[ "$all_required" -ne 1 ]]; then all_configs_valid=0; fi
+            rel="${config#"$GITHUB_WORKSPACE"/}"
+            mkdir -p "build-report/configs/$(dirname "$rel")"
+            cp "$config" "build-report/configs/$rel"
           done
-          if [[ "$valid_config" -ne 1 ]]; then
-            echo 'No generated config has all four required Halium namespace/cgroup options enabled.' >&2
+          if [[ "$all_configs_valid" -ne 1 ]]; then
+            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
             exit 1
           fi
           cat build-report/kernel-output-inventory.txt
