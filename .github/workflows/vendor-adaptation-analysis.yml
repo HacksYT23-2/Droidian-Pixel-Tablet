@@ -64,7 +64,7 @@ jobs:
           lz4 -d stock-audit/unpacked-init-boot/ramdisk adaptation-report/initboot.cpio
           cpio -it < adaptation-report/initboot.cpio > adaptation-report/initboot-file-list.txt
           mkdir -p adaptation-report/initboot-root
-          (cd adaptation-report/initboot-root && sudo cpio -idmu < ../initboot.cpio)
+          (cd adaptation-report/initboot-root && sudo sh -c 'cpio -idmu < ../initboot.cpio')
           sudo chown -R "$USER":"$USER" adaptation-report/initboot-root
           grep -RInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' adaptation-report/initboot-root > adaptation-report/initboot-panel-properties.txt || true
           grep -RInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' stock-audit/unpacked-vendor-boot stock-audit/unpacked-vendor-kernel-boot > adaptation-report/vendor-boot-panel-properties.txt || true
