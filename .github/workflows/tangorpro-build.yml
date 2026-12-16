@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - ".github/workflows/tangorpro-build.yml"
       - "scripts/**"
       - "configs/**"
       - "droidian/**"
