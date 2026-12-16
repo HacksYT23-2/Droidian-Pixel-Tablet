@@ -69,7 +69,7 @@ jobs:
               assert p.stat().st_size > 0
               print(f'{name}: bytes={p.stat().st_size} sha256={hashlib.sha256(p.read_bytes()).hexdigest()}')
           PY
-          strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee validation-report/kernel-release.txt
+          strings -a "$DIST/Image" | grep -m1 '^Linux version [0-9]' | tee validation-report/kernel-release.txt
           KERNEL_RELEASE="$(python3 - <<'PY'
           import re
           s=open('validation-report/kernel-release.txt').read()
