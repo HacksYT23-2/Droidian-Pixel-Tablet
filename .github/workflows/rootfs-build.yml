@@ -40,6 +40,35 @@ jobs:
             exit 1
           fi
           grep -RIn 'trixie' rootfs-templates --include='*.yaml'
+      - name: Restore Debian Trixie package archive after Droidian bootstrap cleanup
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('rootfs-templates/recipes/droidian_base.yaml')
+          s = p.read_text()
+          marker = '    script: ../scripts/clean-bootstrap-repositories.sh\n'
+          addition = marker + '''
+
+          - action: run
+            description: Enable Debian Trixie packages required by current Droidian Phosh
+            chroot: true
+            command: |
+              printf '%s\\n' \\
+                'Types: deb' \\
+                'URIs: https://deb.debian.org/debian' \\
+                'Suites: trixie' \\
+                'Components: main contrib non-free-firmware' \\
+                'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \\
+                > /etc/apt/sources.list.d/debian-trixie.sources
+              apt-get update
+          '''
+          if marker not in s:
+              raise SystemExit('Expected bootstrap cleanup marker not found; refusing to patch unknown template')
+          if 'debian-trixie.sources' not in s:
+              p.write_text(s.replace(marker, addition, 1))
+          print(p.read_text())
+          PY
       - name: Pull official ARM64 rootfs builder
         run: docker pull quay.io/droidian/rootfs-builder:next-arm64
       - name: Prepare output directory
