@@ -60,12 +60,23 @@ Verified:
 - AVB images present: vbmeta (12 KiB), vbmeta_system (8 KiB), vbmeta_vendor (4 KiB).
 - Extracted stock kernel release strings identify **`6.1.162-android14-11-g9dd05ae3a1de-ab16261587`**.
 
-These are actual results from the downloaded CP3A package, not assumptions. The first audit did not yet extract the DLKM images or module vermagic. The revised factory workflow does that and inventories the factory metadata and all image sizes.
+These are actual results from the downloaded CP3A package, not assumptions.
+
+Additional boot-chain facts from the verified archive:
+- `android-info.txt` requires board `tangorpro`, partition `vendor_kernel_boot`, and bootloader version `tangorpro-17.0-15902555`.
+- `fastboot-info.txt` lists boot, init_boot, dtbo, vendor_kernel_boot, pvmfw, vendor_boot, vbmeta, vbmeta_system, vbmeta_vendor, then fastbootd logical partitions system, system_dlkm, system_ext, product, vendor, vendor_dlkm and system_other on the other slot.
+- `vendor_boot.img` unpacks to a 21,086,222-byte vendor ramdisk plus 77-byte bootconfig; its header reports DTB size 0.
+- `vendor_kernel_boot.img` unpacks to a 5,852,981-byte vendor ramdisk and an 886,583-byte DTB; its header reports bootconfig size 0.
+- `vendor_dlkm.img` is 54,669,312 bytes and identified as an ext filesystem image.
+- `system_dlkm.img` is 11,726,848 bytes and identified as an ext filesystem image.
+- The archive has separate system/product/vendor/system_ext/system_other images and a small `super_empty.img`; it does not contain a monolithic `super.img`.
+
+The first audit did not yet extract the DLKM module paths/vermagic. The revised factory workflow does that and inventories the factory metadata and all image sizes.
 
 ### Factory workflow attempts
 - Run #1 `49766141451`: success; checksum and boot header/kernel release inspection succeeded.
 - Runs #2-#4 were workflow-validation failures after adding cache/module-inspection steps. Cause: invalid workflow-level runner context in a job env field. Fixed by using static `/tmp` paths and a literal cache key.
-- Run #5 `49767426646`: currently running the corrected factory/DLKM inspection workflow.
+- Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175` uses a corrected regex and is currently running the DLKM module inventory.
 
 ## Kernel build
 
@@ -85,7 +96,7 @@ The workflow:
 - Uploads diagnostics and successful dist outputs.
 
 Run #8 `49764786781` and run #10 `49765257555` synced the Android 13 branch and passed source-layout validation; their build steps were still running at the last poll.
-Run #17 `49766476164` is the current main-branch Android 13/5.10 build attempt; it restored the compiler/source cache and is syncing the exact manifest.
+Run #17 `49766476164` was cancelled when documentation commits retriggered the build. The workflow path filter has since been tightened so documentation-only changes do not restart kernel builds. Run #18 `49767658244` is the current main-branch Android 13/5.10 build attempt; it is running the exact manifest sync.
 
 The obsolete Android 16/6.1 run #12 failed during Bazel analysis because Google's internal FIPS prebuilt URL returned HTTP 404 for `fips140.ko`. It is not the selected target and must not be used for artifacts.
 
@@ -101,7 +112,7 @@ Rootfs attempts and fixes:
 - Runs #1-#3 confirmed the dependency resolution failure.
 - Runs #4-#7 failed while inserting an extra Debian Trixie source into the checked-out rootfs template. The first exact-string patch missed because the current Droidian submodule passes `{{ $droidian_version }} {{ $droidian_variant }}` to the cleanup script. A second regex patch also had an escaping bug.
 - Current workflow commit `f0cb17472bf5c1f73a15c3add68ddfb191e7bc67` uses a literal-dot regex and `chr(10)` to locate the actual cleanup action, then inserts Debian Trixie and Trixie security sources immediately after repository cleanup. It verifies `apt-cache policy libaccountsservice0` before continuing.
-- Run #8 `49767534655` is queued with that corrected patch.
+- Run #8 `49767534655` is now in the official builder's rootfs recipe/build step. It has not completed yet.
 
 The official builder's base suite is Droidian `rolling`; do not replace it with a Debian suite. Debian Trixie is added as an additional archive after the bootstrap cleanup so Phosh dependencies can be resolved. The output directory is mounted at the builder's expected `/buildd/out` path and checksummed after success.
 
