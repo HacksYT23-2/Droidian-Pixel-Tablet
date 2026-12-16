@@ -9,6 +9,8 @@ on:
       - ".github/workflows/lint-kernel-workflow.yml"
       - ".github/workflows/candidate-images.yml"
       - ".github/workflows/vendor-adaptation-analysis.yml"
+      - ".github/workflows/rootfs-installer-inspect.yml"
+      - ".github/workflows/halium-initramfs-build.yml"
 
 permissions:
   contents: read
