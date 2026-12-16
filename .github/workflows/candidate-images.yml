@@ -118,6 +118,13 @@ jobs:
           cp "$DIST/vendor_kernel_boot.modules.load" reports/5.10-early-modules.load
           ROOTFS="$(find rootfs-artifact -type f -name 'droidian-*.zip' -print -quit)"
           test -s "$ROOTFS"
+          unzip -Z1 "$ROOTFS" > reports/rootfs-zip-file-list.txt
+          unzip -p "$ROOTFS" setup.sh > reports/rootfs-setup.sh
+          grep -nE "boot.img|dtbo.img|vbmeta.img|vendor_boot|init_boot|vendor_kernel_boot|vendor_dlkm|system_dlkm|rootfs.img|resize2fs" reports/rootfs-setup.sh > reports/rootfs-install-behavior.txt
+          if grep -Eq "^data/boot/(boot|dtbo|vbmeta)[.]img" reports/rootfs-zip-file-list.txt; then
+            echo "Generic rootfs archive contains boot flash images; do not proceed without installer patching." >&2
+            exit 1
+          fi
           sha256sum "$ROOTFS" > reports/rootfs-artifact-sha256.txt
           stat -c "rootfs_zip_bytes=%s" "$ROOTFS" > reports/rootfs-artifact-size.txt
           cp factory-audit/stock-images/boot.img factory-audit/stock-images/init_boot.img factory-audit/stock-images/dtbo.img factory-audit/stock-images/vendor_boot.img factory-audit/stock-images/vendor_kernel_boot.img factory-audit/stock-images/vendor_dlkm.img factory-audit/stock-images/system_dlkm.img factory-audit/stock-images/vbmeta.img factory-audit/stock-images/vbmeta_system.img factory-audit/stock-images/vbmeta_vendor.img candidate-images/stock-backup/
@@ -180,26 +187,31 @@ jobs:
           fastboot flash vendor_kernel_boot vendor_kernel_boot.img
 
           Disable AVB verification on the CP1A chain before flashing custom images:
-          fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
-          fastboot --disable-verity --disable-verification flash vbmeta_system vbmeta_system.img
-          fastboot --disable-verity --disable-verification flash vbmeta_vendor vbmeta_vendor.img
+          fastboot --disable-verity --disable-verification flash vbmeta stock-backup/vbmeta.img
+          fastboot --disable-verity --disable-verification flash vbmeta_system stock-backup/vbmeta_system.img
+          fastboot --disable-verity --disable-verification flash vbmeta_vendor stock-backup/vbmeta_vendor.img
 
           Reboot to fastbootd for dynamic partitions:
           fastboot reboot fastboot
           fastboot flash vendor_dlkm vendor_dlkm.img
           fastboot flash system_dlkm system_dlkm.img
 
-          Then boot OrangeFox recovery and sideload the separately published generic
-          Phosh rootfs ZIP (its SHA-256 is in reports/rootfs-artifact-sha256.txt)
-          to install the rootfs into userdata. Do not boot before the custom kernel images
+          First boot OrangeFox recovery and sideload the separately published generic
+          Phosh rootfs ZIP. Its audited setup script moves rootfs.img into userdata,
+          resizes it to 8GB and creates the Halium GSI symlink; the archive contains no
+          boot/dtbo/vbmeta images, so the setup script will not flash generic kernel images.
+          Its SHA-256 is in reports/rootfs-artifact-sha256.txt. Do not boot before all custom
+          kernel images are in place.
           are in place. The generic rootfs ZIP's own setup script must be inspected for
           any generic kernel flash actions before installation.
 
           ## Recovery
           If the candidate fails to boot, return to bootloader with Volume Down + Power.
           Restore the saved images for every partition listed above using fastboot/fastbootd.
-          First restore the stock-backup images in this package for all changed partitions,
-          including stock vbmeta. If the backup is incomplete, use the matching Google
+          First restore the stock-backup images in this package for every changed partition
+          including boot, init_boot, dtbo, vendor_boot, vendor_kernel_boot, vendor_dlkm,
+          system_dlkm and all three vbmeta images. Then reboot to bootloader. If the backup
+          is incomplete, use the matching Google
           CP1A.260505.005 factory
           package and its official flash-all script; factory flashing normally wipes userdata.
           Keep the bootloader unlocked; do not relock on modified images.
