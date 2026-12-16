@@ -212,3 +212,13 @@ No action on the tablet is required yet. No partition has been written.
 - Android 16 factory audit run #10 `49914481785` uses official CP1A.260505.005, SHA-256 `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660`. Earlier run #9 `49773361021` failed because several debugfs commands accidentally used the Android 17 vendor image temp path instead of the CP1A raw vendor image. Corrected the path. Also corrected the init_boot unpack tool path to the cloned AOSP mkbootimg script.
 - Android 17 factory audit run #16 `49914492710` has the same init_boot tool path corrected.
 - No tablet partition has been written. Kernel/rootfs artifacts are not yet assembled into a device-specific, verified flashable set.
+
+## Kernel workflow syntax repair and official adaptation package template
+
+- Actionlint run #4 `49914853073` passed syntax/expression validation for the repaired kernel workflow. Earlier malformed push-triggered runs #29-#32 had no runner job because the YAML contained orphaned duplicate tail lines. Actionlint run #1 `49914688406` pinpointed the issue at line 172; the duplicated tail was removed.
+- Kernel build run #33 `49914853149` is running with the corrected final config audit: no obsolete `CONFIG_DEVPTS_MULTIPLE_INSTANCES` check; `CONFIG_UNIX98_PTYS=y` is required; RNDIS is checked only in the TangorPro device config, not GKI core.
+- Added `.github/workflows/adaptation-template.yml` to generate the official Droidian device package skeleton for `google/tangorpro`, arm64, API33, Phosh/phone variant, then build its Debian adaptation package and upload source/deb/checksum artifact.
+- This generated package is only a packaging scaffold. It marks device-specific fstab, init, udev, firmware, kernel package, display, touch and Wi-Fi adaptation as pending. It is not a ready-to-flash adaptation.
+- Droidian's official guide states the adaptation package must contain device-specific configs/custom binaries/scripts; its kernel guide requires a Halium-compliant kernel and proper initramfs. Generic API33 rootfs needs a real TangorPro adaptation and matching boot images before installation.
+- Factory audit #16 `49914492710` (Android 17 CP3A) and #10 `49914481785` (Android 16 CP1A) are still in progress with corrected inspection/unpack paths.
+- No tablet partition has been written. No device-specific flashable package has been produced yet.
