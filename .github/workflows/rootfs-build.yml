@@ -1,0 +1,58 @@
+name: Build generic Droidian Phosh rootfs (Halium API 33)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/rootfs-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rootfs:
+    name: Generic ARM64 Phosh rootfs for Halium 13
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - name: Check out Droidian rootfs builder
+        uses: actions/checkout@v4
+        with:
+          repository: droidian-images/droidian
+          ref: droidian
+          submodules: recursive
+      - name: Initialize builder submodules
+        run: git submodule update --init --recursive
+      - name: Pull official ARM64 rootfs builder
+        run: docker pull quay.io/droidian/rootfs-builder:next-arm64
+      - name: Prepare output directory
+        run: mkdir -p /tmp/droidian-build-out
+      - name: Start official builder container
+        run: |
+          echo "CONTAINER_HASH=$(docker run --detach --privileged --cgroupns=host -v /tmp/droidian-build-out:/buildd/out -v /dev:/host-dev -v /sys/fs/cgroup:/sys/fs/cgroup -v ${PWD}:/buildd/sources --security-opt seccomp:unconfined quay.io/droidian/rootfs-builder:next-arm64 sleep infinity)" >> "$GITHUB_ENV"
+      - name: Generate generic Phosh API 33 recipe and build
+        run: |
+          docker exec "$CONTAINER_HASH" /bin/sh -c 'cd /buildd/sources && DROIDIAN_VERSION=next ./generate_device_recipe.py rootfs arm64 phosh phone 33 && debos --disable-fakemachine generated/droidian.yaml'
+      - name: Inventory output
+        if: always()
+        run: |
+          mkdir -p build-report
+          find /tmp/droidian-build-out -maxdepth 2 -type f -printf '%p %s bytes\\n' | sort > build-report/rootfs-output-inventory.txt
+          cat build-report/rootfs-output-inventory.txt
+      - name: Upload generic Phosh rootfs
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-halium13-generic-phosh-rootfs-api33
+          path: /tmp/droidian-build-out/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload rootfs build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-phosh-rootfs-build-report
+          path: build-report/**
+          if-no-files-found: ignore
+          retention-days: 7
