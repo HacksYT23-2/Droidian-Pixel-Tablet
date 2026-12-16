@@ -97,7 +97,7 @@ This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 /
 ## Successful generic Phosh rootfs validation
 
 - Rootfs validation run #7 `49772799396` passed the rootfs archive checksum and ZIP integrity checks.
-- Extracted `data/rootfs.img`: ext4, 4,395,? bytes (see report); `e2fsck -fn` passed all five filesystem checks.
+- Extracted `data/rootfs.img`: ext4, 4,395,630,592 bytes (see report); `e2fsck -fn` passed all five filesystem checks.
 - Embedded `/var/lib/lxc/android/android-rootfs.img`: ext filesystem image, 425,861,120 bytes; `e2fsck -fn` passed.
 - Installed packages confirmed: `droidian-phosh-full`, `phosh`, `phoc`, `phosh-mobile-settings`, `phosh-osk-stevia`, `adaptation-hybris-api33`, `adaptation-hybris-api33-phone`, and `android-system-gsi-33`.
 - Phosh executable paths include `/usr/bin/phosh-session` and `/usr/libexec/phosh`; Phoc binary is `/usr/bin/phoc`.
