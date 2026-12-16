@@ -230,3 +230,11 @@ No action on the tablet is required yet. No partition has been written.
 - Adaptation template run #1 `49915135327` successfully ran the official Droidian generator for google/tangorpro API33 and generated the expected Debian package structure, package control/rules/install files, community GPG public key and official device template/submodules.
 - It failed at `dpkg-buildpackage` because the generated skeleton omitted `debian/changelog`. This is a packaging metadata issue, not a generator failure. Workflow commit `0b658f5415987b0c5928f550208eb81627f94b36` adds a Debian changelog with a build-time timestamp before package build; a retry is triggered.
 - Keep the generated private signing key out of public artifacts. The workflow artifact only uploads the adaptation package source and public key plus the built package and report.
+
+## Successful Android 16 CP1A factory audit
+
+- Android 16 factory audit run #10 `49914481785` completed successfully. Google factory ZIP SHA-256 `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660` verified; build `CP1A.260505.005` is Android 16.0.0.
+- The unpacked stock `boot.img` uses Android boot header v4, kernel size 16,577,818 bytes, ramdisk 0. `vendor_boot.img` and `vendor_kernel_boot.img` are vendor header v4, page size 2048; vendor kernel boot contains 886,583-byte DTB and ~5.83 MB vendor ramdisk.
+- CP1A kernel release is `6.1.145-android14-11-gfa1d6308d1fe-ab14691759`, matching Android 14 GKI 6.1 vendor modules. This confirms the user's reported Android 16 firmware still has a 6.1 kernel stack, not 5.10.
+- CP1A audit run #10 and Android 17 CP3A run #16 both succeeded after fixing vendor temp path and init_boot unpack path.
+- The requested 5.10 build remains a different generation. No 5.10 kernel or module set has been proven compatible with the 6.1.145 Android 16 vendor stack; packaging must preserve this compatibility warning and cannot claim a bootable tested OS.
