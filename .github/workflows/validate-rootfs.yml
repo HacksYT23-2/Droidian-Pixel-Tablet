@@ -1,0 +1,51 @@
+name: Validate built Droidian Phosh rootfs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/validate-rootfs.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate:
+    name: Validate official Phosh API 33 rootfs artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Download rootfs artifact from successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-halium13-generic-phosh-rootfs-api33
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49768538151
+          path: rootfs-artifact
+      - name: Verify artifact checksums and ZIP integrity
+        run: |
+          set -euo pipefail
+          mkdir -p validation-report
+          find rootfs-artifact -type f -printf '%p %s bytes\\n' | sort | tee validation-report/files.txt
+          file rootfs-artifact/* | tee validation-report/file-types.txt
+          cd rootfs-artifact
+          test -s SHA256SUMS
+          sha256sum --check --strict SHA256SUMS | tee ../validation-report/checksums.txt
+          ROOTFS="$(find . -maxdepth 1 -type f -name 'droidian-*.zip' -print -quit)"
+          test -n "$ROOTFS"
+          unzip -t "$ROOTFS" > ../validation-report/rootfs-zip-integrity.txt
+          unzip -Z1 "$ROOTFS" > ../validation-report/rootfs-archive-contents.txt
+          grep -Ei 'android-rootfs|rootfs\\.img|system\\.img|boot\\.img|META-INF' ../validation-report/rootfs-archive-contents.txt | head -100 > ../validation-report/rootfs-key-files.txt || true
+          sha256sum "$ROOTFS" | tee ../validation-report/rootfs-sha256.txt
+          stat -c 'rootfs_archive_bytes=%s' "$ROOTFS" | tee ../validation-report/rootfs-size.txt
+          echo 'Archive integrity and published SHA256SUMS checks passed.'
+      - name: Upload validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-phosh-rootfs-validation-report
+          path: validation-report/**
+          if-no-files-found: error
+          retention-days: 30
