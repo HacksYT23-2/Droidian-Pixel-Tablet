@@ -1,0 +1,50 @@
+name: Inspect generic Droidian recovery installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/rootfs-installer-inspect.yml"
+      - "NOTES.md"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download validated generic Phosh rootfs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-halium13-generic-phosh-rootfs-api33
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49768538151
+          path: rootfs-artifact
+      - name: Extract recovery install scripts and inspect flash targets
+        run: |
+          set -euo pipefail
+          mkdir -p installer-report
+          ROOTFS="$(find rootfs-artifact -type f -name 'droidian-*.zip' -print -quit)"
+          test -s "$ROOTFS"
+          unzip -Z1 "$ROOTFS" > installer-report/zip-file-list.txt
+          for file in setup.sh META-INF/com/google/android/updater-script META-INF/com/google/android/update-binary; do
+            if unzip -Z1 "$ROOTFS" | grep -Fxq "$file"; then
+              unzip -p "$ROOTFS" "$file" > "installer-report/$(basename "$file")"
+            fi
+          done
+          grep -nEi 'boot|init_boot|vendor_boot|vendor_kernel_boot|dtbo|vbmeta|vendor_dlkm|system_dlkm|userdata|dd if=|flash|blockdev|by-name|slot' installer-report/setup.sh installer-report/updater-script > installer-report/partition-flash-references.txt || true
+          cat installer-report/partition-flash-references.txt
+          test -s installer-report/zip-file-list.txt
+      - name: Upload installer audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-generic-rootfs-installer-audit
+          path: installer-report/**
+          if-no-files-found: error
+          retention-days: 30
