@@ -6,29 +6,26 @@ Last updated: 2026-12-16
 
 Build flashable Droidian (Phosh) artifacts for Google Pixel Tablet `tangorpro` (Tensor G2 / GS201, arm64, 8 GB RAM) using GitHub Actions only. Stay on the Halium/Droidian route. No binaries in git. Do not create placeholder images or claim boot success without device evidence.
 
-User says the tablet currently runs Android 16 with an unlocked bootloader. The chosen porting stack is Halium 13, a Halium 13 GSI, and Droidian Phosh. Do not downgrade firmware or bootloader. Never write to the tablet unless the user has reviewed the exact command, impact, and recovery plan and then explicitly approves.
+User reports Android 16 currently installed and an unlocked bootloader. The chosen stack is Halium 13, Android API 33 GSI integration and Droidian Phosh. Do not downgrade firmware or bootloader. Never write to the tablet unless the user has reviewed the exact command, impact and recovery plan and then explicitly approves.
 
 ## Critical version compatibility finding
 
-The factory package requested by the user is `CP3A.261005.002.A1`, filename `tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip`.
+The requested factory package is `CP3A.261005.002.A1`, filename `tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip`.
 
-Google's official factory-image page lists this build as **Android 17.0.0**, not Android 16. Google publishes SHA-256:
-
-`09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
-
-Official download URL:
+Google's official factory page identifies this build as **Android 17.0.0**, not Android 16. Official URL:
 `https://dl.google.com/dl/android/aosp/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip`
 
-The exact official kernel manifest branch for Android 13 / Linux 5.10 is confirmed to exist:
+Google-published SHA-256:
+`09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
+
+The exact Android 13 / Linux 5.10 kernel manifest branch exists:
 `android-gs-tangorpro-5.10-android13-qpr3`.
 
-Google's manifest for that branch includes the TangorPro device build script and the matching module source projects. The manifest includes kernel/common, kernel/gs, kernel/devices/google/tangorpro, and Google module sources for AOC/AOC IPC, display, GPU, GXP GS201, touch drivers, WLAN (BCMDHD 4389), and other device modules. The exact manifest's device build entrypoint is exposed as the top-level `build_tangorpro.sh` linkfile.
+Google separately lists `android-gs-tangorpro-6.1-android16`. Do not combine 5.10 Android 13 modules with 6.1 Android 16/17 vendor modules.
 
-Google's current manifest also lists a separate `android-gs-tangorpro-6.1-android16` branch. Do not combine 5.10 Android 13 modules with 6.1 Android 16/17 modules.
+**Compatibility gate:** the selected Android 13 / 5.10 kernel and Halium 13 userspace are different generations from the CP3A Android 17 factory stack. We may compile the 5.10 candidate, but must not label it flashable with CP3A boot/vendor files or copy 6.1 modules into it. Compare actual kernel and DLKM versions before packaging. If the tablet is actually Android 16, its installed build ID and matching factory image still need confirmation. Never recommend firmware downgrade.
 
-**Compatibility gate:** the requested Android 13 / 5.10 kernel + Halium 13 stack and the CP3A Android 17 factory stack are different generations. We must inspect the exact factory boot/vendor images and module sets before deciding whether a bootable combination exists. The 5.10 kernel may be compiled as a candidate, but do not package it with Android 16/17 vendor modules or label that mixture flashable. If the actual installed firmware is Android 16, its exact build ID and factory package need to be identified independently. Do not recommend or perform a firmware downgrade.
-
-## Official research and references
+## Official references
 
 - Google factory images: https://developers.google.com/android/images
 - Google kernel manifest refs: https://android.googlesource.com/kernel/manifest/+refs
@@ -38,119 +35,96 @@ Google's current manifest also lists a separate `android-gs-tangorpro-6.1-androi
 - Halium first steps: https://docs.halium.org/en/latest/porting/first-steps.html
 - Droidian rootfs builder: https://github.com/droidian-images/droidian
 - Droidian rootfs templates: https://github.com/droidian-releng/rootfs-templates
-- Official Droidian Android API 33 GSI binary package: https://github.com/droidian/android-system-gsi-33-bin
+- Official Droidian Android API 33 GSI package: https://github.com/droidian/android-system-gsi-33-bin
 
-Droidian's official GSI rootfs recipe installs `android-system-gsi-33:arm64` and the API 33 Hybris adaptation package. This is the official route for including the Halium Android 13 GSI userspace component in the Phosh rootfs, rather than inventing a third-party GSI URL.
+The official Droidian GSI rootfs recipe integrates `android-system-gsi-33:arm64` and the API 33 Hybris adaptation package. The Phosh rootfs is being built using Droidian's official rootfs builder, rather than a third-party GSI download.
 
-## Repository findings at this resume
-
-- Read the existing repository tree and `NOTES.md`.
-- The repo already contains the Halium config fragment `droidian/tangorpro.fragment` enabling:
-  - `CONFIG_CGROUP_DEVICE=y`
-  - `CONFIG_CGROUP_PIDS=y`
-  - `CONFIG_PID_NS=y`
-  - `CONFIG_USER_NS=y`
-- `configs/tangorpro-device.config` is an old full 5.10.157 config snapshot, not yet proven to be the exact current stock TangorPro config.
-- `configs/tangorpro-gki-build.config` and `GKI_DEFCONFIG_FRAGMENT` still need verification against the actual Android 13 build script; do not assume the fragment is applied just because it exists.
-- Previous Android 16/6.1 workflow was wrong for the user's newly clarified 5.10/Android 13 kernel target. It has been replaced on main with the 5.10 Android 13 manifest workflow.
-- No image has been flashed or written to a device.
-
-## Workflows and run results
-
-### Factory image audit
+## Factory image audit: first successful pass
 
 Workflow: `.github/workflows/factory-audit.yml`
 
-Run #1: `49766141451` (in progress at last poll).
-It downloads the official Google factory ZIP, verifies the published SHA-256, inventories outer/inner ZIP contents, extracts available stock boot-related images, inspects Android boot/vendor_boot headers, unpacks them with AOSP mkbootimg tooling, and uploads the audit plus stock boot components as a GitHub Actions artifact.
+Run #1 (`49766141451`) completed successfully. Its downloaded artifact was inspected locally.
 
-Expected official factory checksum is recorded above. Actual download, checksum result, image list, header versions, and kernel release are **not yet confirmed** until the workflow completes and its report is inspected.
+Verified:
+- Factory ZIP size: **3,832,276,946 bytes**.
+- SHA-256 exactly matched Google's published value:
+  `09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`.
+- Inner archive: `image-tangorpro-cp3a.261005.002.a1.zip`.
+- Inner archive includes separate `system_dlkm.img` and `vendor_dlkm.img`, not just a monolithic `super.img`.
+- Also includes `boot.img`, `init_boot.img`, `vendor_boot.img`, `vendor_kernel_boot.img`, `dtbo.img`, `vbmeta.img`, `vbmeta_system.img`, `vbmeta_vendor.img`, `system.img`, `vendor.img`, `product.img`, `system_ext.img`, `system_other.img`, `super_empty.img`, `pvmfw.img`, and firmware/bootloader images.
+- `boot.img`: 64 MiB, Android boot header v4, kernel size 16,637,222 bytes, ramdisk size 0.
+- `init_boot.img`: 8 MiB, Android boot header v4, ramdisk size 2,714,535 bytes.
+- `vendor_boot.img`: 64 MiB, vendor boot header v4, page size 2048.
+- `vendor_kernel_boot.img`: 64 MiB, vendor boot header v4, page size 2048.
+- `dtbo.img`: 16 MiB.
+- AVB images present: vbmeta (12 KiB), vbmeta_system (8 KiB), vbmeta_vendor (4 KiB).
+- Extracted stock kernel release strings identify **`6.1.162-android14-11-g9dd05ae3a1de-ab16261587`**.
 
-### Kernel build
+These are actual results from the downloaded CP3A package, not assumptions. The first audit did not yet extract the DLKM images or module vermagic. The revised factory workflow does that and inventories the factory metadata and all image sizes.
+
+### Factory workflow attempts
+- Run #1 `49766141451`: success; checksum and boot header/kernel release inspection succeeded.
+- Runs #2-#4 were workflow-validation failures after adding cache/module-inspection steps. Cause: invalid workflow-level runner context in a job env field. Fixed by using static `/tmp` paths and a literal cache key.
+- Run #5 `49767426646`: currently running the corrected factory/DLKM inspection workflow.
+
+## Kernel build
 
 Workflow: `.github/workflows/tangorpro-build.yml`
 
-Main has been changed to sync:
-`android-gs-tangorpro-5.10-android13-qpr3`
+Main uses exact branch:
+`android-gs-tangorpro-5.10-android13-qpr3`.
+
+The manifest provides top-level `build_tangorpro.sh` and the matching Google module source projects. The source manifest includes kernel/common, kernel/gs, the TangorPro device project, and Google AOC/AOC IPC, display, GPU, GXP GS201, touch, WLAN (BCMDHD 4389) and other module sources.
 
 The workflow:
-- Installs Android kernel build dependencies.
 - Caches `kernel/.repo` and `kernel/out`.
-- Syncs the exact manifest and saves a pinned manifest.
-- Verifies the TangorPro build entrypoint and Google module source tree.
-- Invokes the manifest-provided `build_tangorpro.sh`.
-- Audits final Kconfig options and inventories outputs.
-- Uploads kernel/module dist outputs and diagnostics.
+- Syncs the exact pinned manifest.
+- Validates TangorPro build entrypoint and matching module sources.
+- Invokes `build_tangorpro.sh`.
+- Audits final Kconfig, output images and module artifacts.
+- Uploads diagnostics and successful dist outputs.
 
-Run #8 (`49764786781`) synced the Android 13 branch and passed source-layout validation; the build step was in progress at last poll.
-Run #10 (`49765257555`) was also syncing the same branch at last poll.
-The latest main workflow fix is commit `181fda95c4b275d5e5302720e6c1cc3ad7ff0836`; its run is expected to start from the corrected Android 13 workflow.
+Run #8 `49764786781` and run #10 `49765257555` synced the Android 13 branch and passed source-layout validation; their build steps were still running at the last poll.
+Run #17 `49766476164` is the current main-branch Android 13/5.10 build attempt; it restored the compiler/source cache and is syncing the exact manifest.
 
-The obsolete Android 16 run #12 (`49765305343`) failed during Bazel analysis because Google's internal FIPS prebuilt URL returned HTTP 404 for `fips140.ko`. It was not a kernel compile failure, and it is not the selected build target. Do not retry that 6.1 workflow.
+The obsolete Android 16/6.1 run #12 failed during Bazel analysis because Google's internal FIPS prebuilt URL returned HTTP 404 for `fips140.ko`. It is not the selected target and must not be used for artifacts.
 
-### Droidian Phosh rootfs
+**Halium config integration still needs proof:** `droidian/tangorpro.fragment` requests `CONFIG_CGROUP_DEVICE`, `CONFIG_CGROUP_PIDS`, `CONFIG_PID_NS`, and `CONFIG_USER_NS`. Droidian's guide documents `KERNEL_CONFIG_USE_FRAGMENTS=1` in its Debian kernel packaging method, with the fragment under the kernel source's `droidian/` directory. The Google Bazel build integration must be inspected and final .config verified. Do not assume the fragment is active merely because it exists in this repository.
+
+## Droidian Phosh rootfs
 
 Workflow: `.github/workflows/rootfs-build.yml`
 
-Run #1 (`49765490965`) failed at the Phosh package installation stage. The actual dependency error was:
-`gnome-control-center -> libaccountsservice0 (>= 23.13.9)`, but no matching package was available.
+Run #1 `49765490965` failed because current Phosh packages required `libaccountsservice0 >=23.13.9`, while only the Droidian rolling source was enabled and no Debian package candidate was available.
 
-Root cause established from Debian package metadata:
-- Debian Bookworm provides accountsservice 22.08.8, too old.
-- Debian Trixie provides libaccountsservice0 23.13.9-7, which satisfies the declared dependency.
+Rootfs attempts and fixes:
+- Runs #1-#3 confirmed the dependency resolution failure.
+- Runs #4-#7 failed while inserting an extra Debian Trixie source into the checked-out rootfs template. The first exact-string patch missed because the current Droidian submodule passes `{{ $droidian_version }} {{ $droidian_variant }}` to the cleanup script. A second regex patch also had an escaping bug.
+- Current workflow commit `f0cb17472bf5c1f73a15c3add68ddfb191e7bc67` uses a literal-dot regex and `chr(10)` to locate the actual cleanup action, then inserts Debian Trixie and Trixie security sources immediately after repository cleanup. It verifies `apt-cache policy libaccountsservice0` before continuing.
+- Run #8 `49767534655` is queued with that corrected patch.
 
-The workflow has been corrected to patch the checked-out official rootfs template suite from Bookworm to Trixie before building, and to mount the host `out/` directory at the builder's expected `/buildd/out` path. It now creates SHA256SUMS for the output.
-Run #2 (`49765761476`) is the old unpatched attempt and was still running at last poll.
-Run #3 (`49766233426`) is queued with the Trixie fix. Inspect its full logs if it fails; fix the first real dependency error rather than hiding it.
+The official builder's base suite is Droidian `rolling`; do not replace it with a Debian suite. Debian Trixie is added as an additional archive after the bootstrap cleanup so Phosh dependencies can be resolved. The output directory is mounted at the builder's expected `/buildd/out` path and checksummed after success.
 
-## Plan from here
+## Current plan
 
-1. **Complete factory audit**
-   - Confirm the download URL and checksum verification succeeded.
-   - Record exact outer and inner archive names, all image names and byte sizes.
-   - Record boot header versions, kernel image extraction, embedded kernel release, vendor_boot header and AVB markers.
-   - If the package contains `super.img`, inspect its logical partition metadata and extract matching `vendor_dlkm` / `system_dlkm` modules using Android LP tooling.
-   - Preserve the stock boot images as workflow artifacts, not git files.
-
-2. **Complete Android 13 / 5.10 source build**
-   - Inspect the actual `build_tangorpro.sh`, device build config, defconfig, and module source manifest from the synced tree.
-   - Verify how the build consumes Halium config options. Do not assume `GKI_DEFCONFIG_FRAGMENT` is honored without evidence.
-   - Build kernel and every module from the same 5.10 manifest branch.
-   - Verify the built `.config`, module vermagic, module outputs, DTBs and dist artifacts.
-   - Fix errors from logs and retry.
-
-3. **Resolve Android 16/17 compatibility early**
-   - Compare actual factory kernel release, boot header versions, vendor_boot layout, vendor_dlkm/system_dlkm module versions and partition layout against the built 5.10 outputs.
-   - If the 5.10 kernel cannot match the installed firmware/vendor stack, document the concrete blocker. Do not force an incompatible mixture.
-   - Do not change the tablet's firmware or bootloader.
-
-4. **Build Droidian Phosh rootfs**
-   - Use official Droidian builder and API 33 GSI package.
-   - Verify rootfs artifact type, architecture, size and checksums.
-   - Build a TangorPro adaptation package only from inspected hardware configuration, init, udev, fstab, firmware and vendor data.
-
-5. **Offline boot packaging**
-   - Build/patch only the images supported by the exact boot chain.
-   - Keep kernel, modules, DTB/DTBO, vendor_boot ramdisks and vendor_dlkm/system_dlkm from one compatible kernel generation.
-   - Validate boot headers, AVB metadata, image sizes and partition fit.
-   - Do not create fake or unverified `vendor_kernel_boot`, `vendor_dlkm`, or `system_dlkm` images.
-
-6. **Artifacts and final guide**
-   - Publish only validated images, rootfs, checksums, manifest and build report as workflow artifacts.
-   - Write `FLASH.md` only after the exact partition layout and image compatibility are proven.
-   - Include a backup and recovery path for every partition to be changed.
-   - Stop before any flash/erase/slot-write command and wait for explicit approval.
+1. Complete the verified factory audit and record all partition sizes, metadata, boot headers, kernel release, DLKM module paths and vermagic.
+2. Complete the exact Android 13 / 5.10 kernel and matching Google module build. Inspect the actual build script/config path and verify Halium config options in the final .config.
+3. Compare the 5.10 outputs against the CP3A 6.1.162 factory kernel and DLKM modules. The observed version mismatch is a serious incompatibility; do not mix generations.
+4. Confirm whether the tablet's actual Android 16 installation matches the supplied CP3A package. The supplied CP3A package is Android 17.
+5. Finish official Droidian Phosh/API33 rootfs build and verify image type, architecture, size and checksums.
+6. Build TangorPro adaptation only from inspected device files: init, fstab, udev, properties, permissions, firmware, module loading, display, touch and Wi-Fi.
+7. Assemble only boot-related images that match the actual device boot chain and kernel generation. Verify boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, vbmeta, vendor_dlkm and system_dlkm as applicable.
+8. Publish validated artifacts and checksums. Write `FLASH.md` with exact partition order, backups and recovery for every changed partition only after compatibility is proven.
+9. Stop before any flash/erase/slot write. Show exact commands, impact and recovery and wait for explicit approval.
 
 ## External access constraints
 
-The GitHub runner can download public Google factory packages and source. The connector cannot directly see the user's local `~/Downloads` folder or the physical tablet. The factory audit workflow downloads the exact public CP3A package independently.
+GitHub Actions can download the public Google factory archive and source. This session cannot directly access the user's local `~/Downloads` directory or the physical tablet. The public factory audit downloads the exact CP3A package independently.
 
-If the user's actually installed Android 16 build differs from CP3A, a phone-only check can identify it:
+If the installed Android 16 build needs confirmation, phone-only steps are:
 1. Open Settings.
 2. Tap About tablet.
 3. Tap Android version.
-4. Read the Build number and Android version.
+4. Read Android version and Build number.
 
-No such action is needed yet while the public factory audit continues. If exact installed build confirmation becomes necessary, ask for those two values only.
-
-No tablet partition has been written.
+No action on the tablet is required yet. No partition has been written.
