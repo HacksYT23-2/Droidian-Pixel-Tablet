@@ -12,13 +12,21 @@ fi
 BUILD_SCRIPT="$KERNEL_TREE/build_tangorpro.sh"
 if [[ ! -x "$BUILD_SCRIPT" ]]; then
   echo "Missing executable: $BUILD_SCRIPT" >&2
-  echo "Check that repo sync completed for android-gs-tangorpro-6.1-android16." >&2
+  echo "Expected the android-gs-tangorpro-5.10-android13-qpr3 manifest linkfile." >&2
   exit 3
 fi
 
 export TANGORPRO_PORT_ROOT="$PORT_ROOT"
 export BUILD_AOSP_KERNEL="${BUILD_AOSP_KERNEL:-1}"
+export SKIP_MRPROPER="${SKIP_MRPROPER:-1}"
+export FAST_BUILD="${FAST_BUILD:-1}"
 export GKI_DEFCONFIG_FRAGMENT="$PORT_ROOT/configs/tangorpro-gki-build.config"
+
+GOOGLE_HOST_TOOLS="$KERNEL_TREE/prebuilts/kernel-build-tools/linux-x86"
+if [[ -d "$GOOGLE_HOST_TOOLS" ]]; then
+  export HOSTCFLAGS="${HOSTCFLAGS:--I$GOOGLE_HOST_TOOLS/include}"
+  export HOSTLDFLAGS="${HOSTLDFLAGS:--fuse-ld=lld --sysroot=/ -L$GOOGLE_HOST_TOOLS/lib64 -Wl,-rpath,$GOOGLE_HOST_TOOLS/lib64}"
+fi
 
 cd "$KERNEL_TREE"
 exec ./build_tangorpro.sh "$@"
