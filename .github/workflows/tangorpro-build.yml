@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: tangorpro-build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   kernel:
@@ -26,12 +26,10 @@ jobs:
     steps:
       - name: Check out port
         uses: actions/checkout@v4
-
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet
           df -h /
-
       - name: Install kernel build dependencies
         run: |
           sudo apt-get update
@@ -39,14 +37,12 @@ jobs:
             bc bison build-essential ca-certificates curl flex git libelf-dev \
             libncurses-dev libssl-dev lz4 python3 python-is-python3 rsync \
             unzip zip zstd dwarves
-
       - name: Install repo launcher
         run: |
           mkdir -p "$HOME/bin"
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
           chmod a+x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
-
       - name: Sync matching Google TangorPro kernel sources
         run: |
           mkdir -p "$GITHUB_WORKSPACE/kernel"
@@ -54,11 +50,10 @@ jobs:
           repo init -u https://android.googlesource.com/kernel/manifest \
             -b android-gs-tangorpro-5.10-android13-qpr3 --depth=1
           repo sync -c -j2 --fail-fast
-
       - name: Verify source layout and port config
         run: |
           set -euxo pipefail
-          test -x "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro/build_tangorpro.sh"
+          test -x "$GITHUB_WORKSPACE/kernel/build_tangorpro.sh"
           test -x "$GITHUB_WORKSPACE/kernel/private/gs-google/build_slider.sh"
           test -d "$GITHUB_WORKSPACE/kernel/prebuilts/kernel-build-tools/linux-x86"
           test -f droidian/tangorpro.fragment
@@ -67,15 +62,15 @@ jobs:
           grep -q '^CONFIG_CGROUP_PIDS=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_PID_NS=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_USER_NS=y$' droidian/tangorpro.fragment
-
       - name: Build TangorPro kernel
         env:
           TANGORPRO_KERNEL_DIR: ${{ github.workspace }}/kernel
           BUILD_AOSP_KERNEL: "1"
+          SKIP_MRPROPER: "1"
+          FAST_BUILD: "1"
         run: |
           set -euxo pipefail
           bash ./scripts/build-kernel.sh
-
       - name: Inventory kernel outputs
         if: always()
         run: |
@@ -86,7 +81,6 @@ jobs:
             echo "Kernel branch: android-gs-tangorpro-5.10-android13-qpr3"
             find kernel -path '*/out/*' -type f -printf '%p %s bytes\n' 2>/dev/null | sort || true
           } > build-report/kernel-output-inventory.txt
-
       - name: Upload kernel build outputs
         if: success()
         uses: actions/upload-artifact@v4
@@ -97,7 +91,6 @@ jobs:
             build-report/kernel-output-inventory.txt
           if-no-files-found: error
           retention-days: 14
-
       - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -108,7 +101,6 @@ jobs:
             kernel/**/out/**/logs/**
           if-no-files-found: ignore
           retention-days: 7
-
       - name: Report scope and remaining device work
         if: always()
         run: |
