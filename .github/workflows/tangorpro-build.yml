@@ -63,6 +63,7 @@ jobs:
               -b android-gs-tangorpro-5.10-android13-qpr3 --depth=1
           fi
           repo sync -c --no-tags -j2 --fail-fast
+          mkdir -p "$GITHUB_WORKSPACE/build-report"
           repo manifest -r -o "$GITHUB_WORKSPACE/build-report/kernel-manifest-pinned.xml"
       - name: Verify source layout and Halium config
         run: |
