@@ -66,8 +66,8 @@ jobs:
           mkdir -p adaptation-report/initboot-root
           (cd adaptation-report/initboot-root && sudo sh -c 'cpio -idmu < ../initboot.cpio')
           sudo chown -R "$USER":"$USER" adaptation-report/initboot-root
-          grep -RInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' adaptation-report/initboot-root > adaptation-report/initboot-panel-properties.txt || true
-          grep -RInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' stock-audit/unpacked-vendor-boot stock-audit/unpacked-vendor-kernel-boot > adaptation-report/vendor-boot-panel-properties.txt || true
+          find adaptation-report/initboot-root -type f -print0 | xargs -0 -r grep -IInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' > adaptation-report/initboot-panel-properties.txt || true
+          find stock-audit/unpacked-vendor-boot stock-audit/unpacked-vendor-kernel-boot -type f -print0 | xargs -0 -r grep -IInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' > adaptation-report/vendor-boot-panel-properties.txt || true
           python3 - <<'PY'
           from pathlib import Path
           import re
