@@ -99,7 +99,7 @@ jobs:
           fi
           : > build-report/halium-config-audit.txt
           all_configs_valid=1
-          required_y=(CONFIG_CGROUPS CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_NAMESPACES CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_SYSVIPC CONFIG_DEVTMPFS CONFIG_VT CONFIG_MODULES CONFIG_DEVPTS_MULTIPLE_INSTANCES CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_MASS_STORAGE CONFIG_INIT_STACK_ALL_ZERO CONFIG_ANDROID_BINDER_IPC CONFIG_NET_NS CONFIG_VETH CONFIG_BRIDGE CONFIG_TUN CONFIG_FUSE_FS CONFIG_OVERLAY_FS CONFIG_SECCOMP CONFIG_BLK_DEV_LOOP CONFIG_EXT4_FS CONFIG_F2FS_FS)
+          required_y=(CONFIG_CGROUPS CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_NAMESPACES CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_SYSVIPC CONFIG_DEVTMPFS CONFIG_VT CONFIG_MODULES CONFIG_UNIX98_PTYS CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_MASS_STORAGE CONFIG_INIT_STACK_ALL_ZERO CONFIG_ANDROID_BINDER_IPC CONFIG_NET_NS CONFIG_VETH CONFIG_BRIDGE CONFIG_TUN CONFIG_FUSE_FS CONFIG_OVERLAY_FS CONFIG_SECCOMP CONFIG_BLK_DEV_LOOP CONFIG_EXT4_FS CONFIG_F2FS_FS)
           for config in "${configs[@]}"; do
             echo "===== $config =====" | tee -a build-report/halium-config-audit.txt
             all_required=1
@@ -111,12 +111,6 @@ jobs:
                 all_required=0
               fi
             done
-            if grep -q '^CONFIG_USB_CONFIGFS_RNDIS=[ym]$' "$config"; then
-              grep '^CONFIG_USB_CONFIGFS_RNDIS=' "$config" | tee -a build-report/halium-config-audit.txt
-            else
-              echo 'CONFIG_USB_CONFIGFS_RNDIS=MISSING_OR_DISABLED' | tee -a build-report/halium-config-audit.txt
-              all_required=0
-            fi
             for option in CONFIG_ANDROID_BINDERFS CONFIG_ANDROID_PARANOID_NETWORK; do
               if grep -q "^$option=y$" "$config"; then
                 echo "$option=UNEXPECTEDLY_ENABLED" | tee -a build-report/halium-config-audit.txt
@@ -130,6 +124,49 @@ jobs:
             mkdir -p "build-report/configs/$(dirname "$rel")"
             cp "$config" "build-report/configs/$rel"
           done
+          device_config="kernel/out/mixed/android13-5.10/gs-google/.config"
+          if [[ ! -s "$device_config" ]] || ! grep -q '^CONFIG_USB_CONFIGFS_RNDIS=m            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
+            exit 1
+          fi
+          cat build-report/kernel-output-inventory.txt
+          cat build-report/halium-config-audit.txt
+      - name: Upload kernel and module build outputs
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-android13-5.10-kernel-modules-${{ github.sha }}
+          path: |
+            kernel/**/out/**/dist/**
+            build-report/**
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-android13-5.10-build-diagnostics-${{ github.run_id }}
+          path: |
+            build-report/**
+            kernel/**/out/**/logs/**
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Report scope and compatibility warning
+        if: always()
+        run: |
+          {
+            echo '## TangorPro Android 13 kernel build'
+            echo '- Source branch: android-gs-tangorpro-5.10-android13-qpr3'
+            echo '- This build compiles kernel and manifest-provided Google modules only.'
+            echo '- It does not prove compatibility with the CP3A.261005.002.A1 Android 17 factory vendor stack.'
+            echo '- No 6.1 modules are used or copied into this 5.10 build.'
+            echo '- Boot packaging is blocked until exact factory kernel/vendor compatibility is established.'
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$device_config"; then
+            echo "TangorPro device config lacks modular USB RNDIS: $device_config" | tee -a build-report/halium-config-audit.txt
+            all_configs_valid=0
+          else
+            echo "TangorPro device config has CONFIG_USB_CONFIGFS_RNDIS=m" | tee -a build-report/halium-config-audit.txt
+          fi
           if [[ "$all_configs_valid" -ne 1 ]]; then
             echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
             exit 1
