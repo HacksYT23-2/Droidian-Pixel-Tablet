@@ -18,6 +18,13 @@ Google's official factory page identifies this build as **Android 17.0.0**, not 
 Google-published SHA-256:
 `09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
 
+Google's official factory table also lists the Android 16 TangorPro package:
+- Build: `CP1A.260505.005` (Android 16.0.0).
+- Official URL: `https://dl.google.com/dl/android/aosp/tangorpro-cp1a.260505.005-factory-75e3f7d4.zip`
+- Google-published SHA-256: `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660`.
+- New workflow: `.github/workflows/factory-android16-audit.yml`.
+- Runs #1 `49769446695` and #2 `49769478220` are auditing the Android 16 package, including split boot headers, kernel release, DLKM modules and vendor VINTF.
+
 The exact Android 13 / Linux 5.10 kernel manifest branch exists:
 `android-gs-tangorpro-5.10-android13-qpr3`.
 
