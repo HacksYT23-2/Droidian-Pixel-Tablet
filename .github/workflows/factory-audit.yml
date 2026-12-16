@@ -94,7 +94,7 @@ jobs:
             echo 'Unrecognized vendor.img format; stop rather than guessing extraction method' >&2
             exit 1
           fi
-          mkdir -p factory-audit/vendor-inspection
+          mkdir -p factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions factory-audit/vendor-inspection/bin-hw factory-audit/vendor-inspection/lib64-hw
           debugfs -R 'ls -l /etc/vintf' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/vintf-directory.txt 2>&1
           debugfs -R 'rdump /etc/vintf factory-audit/vendor-inspection/vintf' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/vintf-extract.log 2>&1
           debugfs -R 'rdump /etc/init factory-audit/vendor-inspection/init' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-extract.log 2>&1
