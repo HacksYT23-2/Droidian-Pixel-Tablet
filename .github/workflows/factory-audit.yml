@@ -104,6 +104,7 @@ jobs:
           sudo debugfs -R 'dump /bin/init.display.sh factory-audit/vendor-inspection/init.display.sh' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-display-extract.log 2>&1
           sudo debugfs -R 'dump /bin/insmod.sh factory-audit/vendor-inspection/insmod.sh' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/insmod-extract.log 2>&1
           sudo debugfs -R 'dump /etc/init.common.cfg factory-audit/vendor-inspection/init.common.cfg' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-common-config-extract.log 2>&1
+          sudo chown -R "$USER":"$USER" factory-audit/vendor-inspection
           test -s factory-audit/vendor-inspection/init.display.sh
           test -s factory-audit/vendor-inspection/insmod.sh
           test -s factory-audit/vendor-inspection/init.common.cfg
@@ -158,6 +159,7 @@ jobs:
             dumpe2fs -h "$image" > "factory-audit/$part-filesystem-header.txt" 2>&1
             mkdir -p "$RUNNER_TEMP/$part"
             sudo debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "factory-audit/$part-extract.log" 2>&1
+            sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/$part"
             find "$RUNNER_TEMP/$part" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort > "factory-audit/$part-modules.txt"
             while IFS= read -r module; do
               [[ -n "$module" ]] || continue
