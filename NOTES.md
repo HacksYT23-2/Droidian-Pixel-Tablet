@@ -85,6 +85,7 @@ This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 /
 - Run #1 `49766141451`: success; checksum and boot header/kernel release inspection succeeded.
 - Runs #2-#4 were workflow-validation failures after adding cache/module-inspection steps. Cause: invalid workflow-level runner context in a job env field. Fixed by using static `/tmp` paths and a literal cache key.
 - Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175`: success. Corrected kernel-release regex, unpacked all split boot images, extracted both DLKM images and recorded module counts/vermagic.
+- Run #7 `49768850384`: checksum and archive inventory succeeded; vendor.img was identified as an ext filesystem, but the vendor metadata extraction failed because the destination subdirectories for `debugfs rdump` had not been created. Run #8 is queued with explicit destination directories.
 
 ## Kernel build
 
