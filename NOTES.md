@@ -224,3 +224,9 @@ No action on the tablet is required yet. No partition has been written.
 - No tablet partition has been written. No device-specific flashable package has been produced yet.
 
 - Adaptation template workflow commit `b2a7ed052907b0c3df10984a19086193b417a4ce` now also triggers on NOTES updates so the generated package skeleton build can be exercised automatically.
+
+## Adaptation skeleton CI attempt
+
+- Adaptation template run #1 `49915135327` successfully ran the official Droidian generator for google/tangorpro API33 and generated the expected Debian package structure, package control/rules/install files, community GPG public key and official device template/submodules.
+- It failed at `dpkg-buildpackage` because the generated skeleton omitted `debian/changelog`. This is a packaging metadata issue, not a generator failure. Workflow commit `0b658f5415987b0c5928f550208eb81627f94b36` adds a Debian changelog with a build-time timestamp before package build; a retry is triggered.
+- Keep the generated private signing key out of public artifacts. The workflow artifact only uploads the adaptation package source and public key plus the built package and report.
