@@ -54,9 +54,19 @@ jobs:
           sudo debugfs -R 'dump /var/lib/dpkg/info/phosh.list /tmp/phosh.list' /tmp/droidian-rootfs.img > ../validation-report/phosh-file-list-extract.log 2>&1
           sudo debugfs -R 'dump /var/lib/dpkg/info/phoc.list /tmp/phoc.list' /tmp/droidian-rootfs.img > ../validation-report/phoc-file-list-extract.log 2>&1
           sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/phosh.list /tmp/phoc.list
-          awk 'BEGIN{RS=""} /^Package: phosh\\n/ && /Status: install ok installed/ {found=1} END{exit !found}' /tmp/droidian-dpkg-status
-          awk 'BEGIN{RS=""} /^Package: phoc\\n/ && /Status: install ok installed/ {found=1} END{exit !found}' /tmp/droidian-dpkg-status
-          grep -E '/(phosh|phosh-session)          grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33|phosh|phoc|squeekboard|phosh-mobile-settings)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
+          python3 - <<'PY'
+          import re
+          text=open('/tmp/droidian-dpkg-status').read()
+          stanzas=re.split(r'\\n\\s*\\n', text)
+          for package in ('phosh','phoc'):
+              ok=any(re.search(r'^Package: '+re.escape(package)+r'$',s,re.M) and 'Status: install ok installed' in s for s in stanzas)
+              if not ok: raise SystemExit(f'{package} is not installed in the generated rootfs')
+          PY
+          grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33|phosh|phoc|squeekboard|phosh-mobile-settings)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
+          cp /tmp/phosh.list ../validation-report/phosh-files.txt
+          cp /tmp/phoc.list ../validation-report/phoc-files.txt
+          if grep -E '/(phosh|phosh-session)$' /tmp/phosh.list > ../validation-report/phosh-binary-paths.txt; then :; else echo 'No phosh executable path matched' > ../validation-report/phosh-binary-paths.txt; fi
+          if grep -E '/phoc$' /tmp/phoc.list > ../validation-report/phoc-binary-paths.txt; then :; else echo 'No phoc executable path matched' > ../validation-report/phoc-binary-paths.txt; fi
           sudo debugfs -R 'dump /var/lib/lxc/android/android-rootfs.img /tmp/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-extract.log 2>&1
           sudo chown "$USER":"$USER" /tmp/droidian-dpkg-status /tmp/android-rootfs.img
           file /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-file-type.txt
