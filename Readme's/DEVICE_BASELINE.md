@@ -27,6 +27,18 @@ The user reports Android 16 currently installed. The CP3A package is therefore n
 - `vendor_dlkm.img`: 54,669,312 bytes, ext filesystem image.
 - `system_dlkm.img`: 11,726,848 bytes, ext filesystem image.
 
+## Verified stock module audit
+
+- `vendor_dlkm`: 319 kernel modules.
+  - 59 modules: `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`
+  - 259 modules: `6.1.162-android14-11-gd7a0a08e0e15-ab16261946`
+  - 1 module: `6.1.75-android14-11-g5dc2bc296647-ab11690398`
+- `system_dlkm`: 59 modules, all with vermagic `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`.
+- No stock DLKM module has a 5.10 vermagic.
+- Relevant vendor module names include `synadhd.ko`, `goog_touch_interface.ko`, `nvt_touch.ko`, `gs-panel.ko`, `gs-drm-connector.ko`, and `mali_kbase.ko`.
+
+This is strong evidence that the CP3A stock kernel and modules are 6.1-based. A 5.10 kernel cannot load these 6.1 modules; do not place them in a 5.10 DLKM image.
+
 The package's `android-info.txt` requires:
 - board `tangorpro`
 - partition `vendor_kernel_boot`
@@ -38,7 +50,7 @@ The inner factory archive contains separate system, product, vendor, system_ext 
 
 ## Audit status
 
-The official factory ZIP checksum and the split boot headers/kernel release were verified by GitHub Actions. The latest audit run is extracting stock `vendor_dlkm` and `system_dlkm` module paths and vermagic. Module lists are not yet confirmed until that job completes.
+The official factory ZIP checksum, split boot headers, kernel release, partition image sizes, DLKM filesystems, module paths and module vermagic were verified by GitHub Actions. Artifacts are available in the factory audit workflow; no binaries are committed to git.
 
 ## Historical Android 13 baseline
 
