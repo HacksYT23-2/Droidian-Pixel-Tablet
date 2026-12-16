@@ -159,64 +159,59 @@ jobs:
           cp reports/image-sizes.txt candidate-images/IMAGE_SIZES.txt
           cp reports/image-file-types.txt candidate-images/IMAGE_FILE_TYPES.txt
           cat > candidate-images/FLASH.md <<'EOF'
-          # TangorPro Droidian Phosh API33 / 5.10 candidate flash guide
+          # TangorPro Droidian Phosh API33 / Android 13 5.10 candidate flash guide
 
-          WARNING: candidate only. Not boot-tested on a physical Pixel Tablet.
-          This package combines a 5.10 Android 13 kernel/modules, the official generic
-          Halium initramfs, a verified API33 Phosh rootfs, and Android 16 CP1A boot metadata.
-          It replaces the Android generic init_boot ramdisk with an empty v4 image and uses
-          the Halium initramfs as the platform vendor ramdisk in vendor_boot. That boot flow
-          is experimental and must be reviewed before any device write.
+          WARNING: experimental candidate; not boot-tested on a physical Pixel Tablet.
+          The package uses the Google Android 13 TangorPro 5.10 kernel and its matching
+          modules, official Halium generic initramfs, Droidian API33 Phosh rootfs, and
+          Android 16 CP1A.260505.005 boot metadata. It replaces init_boot's Android
+          generic ramdisk with an empty v4 image and uses Halium initramfs as the platform
+          vendor ramdisk in vendor_boot. This boot flow must be reviewed before writing
+          any partition. The target must be on the matching CP1A.260505.005 vendor stack.
 
-          Target is the current active slot on a Pixel Tablet running CP1A.260505.005.
-          The build is not guaranteed compatible with other factory builds.
+          ## Backup before touching anything
+          1. Record fastboot getvar current-slot and fastboot getvar all.
+          2. In OrangeFox, make a full backup of boot, init_boot, dtbo, vendor_boot,
+             vendor_kernel_boot, vendor_dlkm, system_dlkm, vbmeta, vbmeta_system,
+             vbmeta_vendor, super metadata and userdata. Copy it off-device.
+          3. This package includes stock CP1A images for every boot/DLKM/vbmeta partition
+             changed by the candidate, but keep a separate full backup of userdata.
+          4. Keep the exact CP1A.260505.005 Google factory image. Never relock the bootloader.
 
-          ## Back up first
-          1. Boot into OrangeFox recovery (temporary boot if possible) and make a full
-             backup of boot, init_boot, dtbo, vendor_boot, vendor_kernel_boot, vendor_dlkm,
-             system_dlkm, vbmeta, vbmeta_system, vbmeta_vendor, super metadata and userdata.
-          2. Copy the backup off-device and keep the exact matching Google CP1A factory image.
-          3. Record fastboot getvar current-slot and fastboot getvar all.
-
-          ## Flash order (not yet approved/executed)
-          From bootloader fastboot, flash the physical boot-chain images to the active slot:
-          fastboot flash boot boot.img
-          fastboot flash init_boot init_boot.img
-          fastboot flash dtbo dtbo.img
-          fastboot flash vendor_boot vendor_boot.img
-          fastboot flash vendor_kernel_boot vendor_kernel_boot.img
-
-          Disable AVB verification on the CP1A chain before flashing custom images:
-          fastboot --disable-verity --disable-verification flash vbmeta stock-backup/vbmeta.img
-          fastboot --disable-verity --disable-verification flash vbmeta_system stock-backup/vbmeta_system.img
-          fastboot --disable-verity --disable-verification flash vbmeta_vendor stock-backup/vbmeta_vendor.img
-
-          Reboot to fastbootd for dynamic partitions:
-          fastboot reboot fastboot
-          fastboot flash vendor_dlkm vendor_dlkm.img
-          fastboot flash system_dlkm system_dlkm.img
-
-          First boot OrangeFox recovery and sideload the separately published generic
-          Phosh rootfs ZIP. Its audited setup script moves rootfs.img into userdata,
-          resizes it to 8GB and creates the Halium GSI symlink; the archive contains no
-          boot/dtbo/vbmeta images, so the setup script will not flash generic kernel images.
-          Its SHA-256 is in reports/rootfs-artifact-sha256.txt. Do not boot before all custom
-          kernel images are in place.
-          are in place. The generic rootfs ZIP's own setup script must be inspected for
-          any generic kernel flash actions before installation.
+          ## Installation order (not approved or executed by CI)
+          1. Boot OrangeFox recovery before flashing the custom kernel. Sideload the
+             separately published generic Droidian Phosh API33 rootfs ZIP. Its SHA-256 is
+             in reports/rootfs-artifact-sha256.txt. The audited ZIP contains no boot,
+             dtbo or vbmeta images; setup.sh only installs rootfs.img into userdata,
+             resizes it to 8GB and creates the Halium GSI symlink.
+          2. Reboot to bootloader fastboot. Disable AVB verification using the matching
+             stock CP1A vbmeta images:
+             fastboot --disable-verity --disable-verification flash vbmeta stock-backup/vbmeta.img
+             fastboot --disable-verity --disable-verification flash vbmeta_system stock-backup/vbmeta_system.img
+             fastboot --disable-verity --disable-verification flash vbmeta_vendor stock-backup/vbmeta_vendor.img
+          3. Flash the physical active-slot boot chain:
+             fastboot flash boot boot.img
+             fastboot flash init_boot init_boot.img
+             fastboot flash dtbo dtbo.img
+             fastboot flash vendor_boot vendor_boot.img
+             fastboot flash vendor_kernel_boot vendor_kernel_boot.img
+          4. Enter fastbootd for logical partitions:
+             fastboot reboot fastboot
+             fastboot flash vendor_dlkm vendor_dlkm.img
+             fastboot flash system_dlkm system_dlkm.img
+          5. Reboot system only after every image is flashed and verified.
 
           ## Recovery
-          If the candidate fails to boot, return to bootloader with Volume Down + Power.
-          Restore the saved images for every partition listed above using fastboot/fastbootd.
-          First restore the stock-backup images in this package for every changed partition
-          including boot, init_boot, dtbo, vendor_boot, vendor_kernel_boot, vendor_dlkm,
-          system_dlkm and all three vbmeta images. Then reboot to bootloader. If the backup
-          is incomplete, use the matching Google
-          CP1A.260505.005 factory
-          package and its official flash-all script; factory flashing normally wipes userdata.
-          Keep the bootloader unlocked; do not relock on modified images.
+          If boot fails, hold Volume Down + Power to return to bootloader fastboot.
+          Restore the stock-backup images for boot, init_boot, dtbo, vendor_boot and
+          vendor_kernel_boot in bootloader fastboot. Restore vbmeta, vbmeta_system and
+          vbmeta_vendor from stock-backup with normal fastboot flash (no disable flags).
+          Reboot to fastbootd and restore stock vendor_dlkm and system_dlkm.
+          If any backup is missing or a partition cannot be restored, use the matching
+          Google CP1A.260505.005 factory package and its official flash-all.sh; factory
+          flashing normally wipes userdata. Keep the bootloader unlocked.
 
-          No flash/erase/slot-change command has been run by CI.
+          No flash, erase or slot-change command has been run by CI.
           EOF
           find candidate-images -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > candidate-images/SHA256SUMS
           cat reports/image-sizes.txt
