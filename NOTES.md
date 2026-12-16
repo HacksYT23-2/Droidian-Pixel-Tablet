@@ -71,12 +71,20 @@ Additional boot-chain facts from the verified archive:
 - `system_dlkm.img` is 11,726,848 bytes and identified as an ext filesystem image.
 - The archive has separate system/product/vendor/system_ext/system_other images and a small `super_empty.img`; it does not contain a monolithic `super.img`.
 
-The first audit did not yet extract the DLKM module paths/vermagic. The revised factory workflow does that and inventories the factory metadata and all image sizes.
+The revised factory audit completed successfully and extracted the module sets:
+- `vendor_dlkm`: 319 modules.
+- `system_dlkm`: 59 modules.
+- All 59 `system_dlkm` modules have vermagic `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`.
+- `vendor_dlkm`: 59 modules have that same vermagic, 259 have `6.1.162-android14-11-gd7a0a08e0e15-ab16261946`, and one has `6.1.75-android14-11-g5dc2bc296647-ab11690398`.
+- No stock DLKM module is a 5.10 module.
+- Relevant vendor module names include `synadhd.ko`, `goog_touch_interface.ko`, `nvt_touch.ko`, `gs-panel.ko`, `gs-drm-connector.ko` and `mali_kbase.ko`.
+
+This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 / 6.1.x, not 5.10. It is direct evidence that Android 13 / 5.10 modules cannot be substituted into the supplied factory DLKM images.
 
 ### Factory workflow attempts
 - Run #1 `49766141451`: success; checksum and boot header/kernel release inspection succeeded.
 - Runs #2-#4 were workflow-validation failures after adding cache/module-inspection steps. Cause: invalid workflow-level runner context in a job env field. Fixed by using static `/tmp` paths and a literal cache key.
-- Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175` uses a corrected regex and is currently running the DLKM module inventory.
+- Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175`: success. Corrected kernel-release regex, unpacked all split boot images, extracted both DLKM images and recorded module counts/vermagic.
 
 ## Kernel build
 
@@ -112,7 +120,9 @@ Rootfs attempts and fixes:
 - Runs #1-#3 confirmed the dependency resolution failure.
 - Runs #4-#7 failed while inserting an extra Debian Trixie source into the checked-out rootfs template. The first exact-string patch missed because the current Droidian submodule passes `{{ $droidian_version }} {{ $droidian_variant }}` to the cleanup script. A second regex patch also had an escaping bug.
 - Current workflow commit `f0cb17472bf5c1f73a15c3add68ddfb191e7bc67` uses a literal-dot regex and `chr(10)` to locate the actual cleanup action, then inserts Debian Trixie and Trixie security sources immediately after repository cleanup. It verifies `apt-cache policy libaccountsservice0` before continuing.
-- Run #8 `49767534655` is now in the official builder's rootfs recipe/build step. It has not completed yet.
+- Run #8 `49767534655` failed during the optional `droidian-extras` package install. The official Halium GSI package (113 MB), `droidian-phosh-full`, phone packages and devtools all installed successfully. The extras metapackage failed because its optional Qt5/Qt6/VPN/browser add-ons could not be resolved, including `qtwayland5` and `libqt5waylandcompositor5`.
+- Run #9 `49768470618` failed in the workflow patch step because the Python block string was built with an escaped literal newline rather than a real newline.
+- Current rootfs workflow commit `6bc209a4cf2eb0d4fbb847a06548bca5899e82e5` uses `chr(10)` for the exact block and removes only the optional `droidian-extras` install action. It keeps `droidian-phosh-full`, API33 phone packages, the official GSI and devtools. Run #10 `49768538151` is queued with this patch.
 
 The official builder's base suite is Droidian `rolling`; do not replace it with a Debian suite. Debian Trixie is added as an additional archive after the bootstrap cleanup so Phosh dependencies can be resolved. The output directory is mounted at the builder's expected `/buildd/out` path and checksummed after success.
 
