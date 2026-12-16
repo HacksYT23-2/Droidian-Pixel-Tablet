@@ -21,7 +21,7 @@ jobs:
       - name: Install Droidian package build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends git gnupg dpkg-dev debhelper fakeroot
+          sudo apt-get install -y --no-install-recommends git gnupg dpkg-dev debhelper fakeroot build-essential
       - name: Generate device package from official Droidian template
         run: |
           set -euxo pipefail
@@ -54,7 +54,7 @@ jobs:
 
             * Initial generated TangorPro adaptation package skeleton.
 
-          -- Droidian Pixel Tablet CI <ci@users.noreply.github.com>  $(date -R)
+           -- Droidian Pixel Tablet CI <ci@users.noreply.github.com>  $(date -R)
           EOF
           dpkg-buildpackage -us -uc -b
           cd "$GITHUB_WORKSPACE"
