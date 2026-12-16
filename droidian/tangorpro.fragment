@@ -13,7 +13,7 @@ CONFIG_SYSVIPC=y
 CONFIG_DEVTMPFS=y
 CONFIG_VT=y
 CONFIG_MODULES=y
-CONFIG_DEVPTS_MULTIPLE_INSTANCES=y
+CONFIG_UNIX98_PTYS=y
 
 CONFIG_USB_CONFIGFS=y
 # RNDIS stays modular; usb_f_rndis.ko is packaged in vendor_kernel_boot.
