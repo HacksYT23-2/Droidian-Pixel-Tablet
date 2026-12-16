@@ -50,18 +50,18 @@ jobs:
           marker = '    script: ../scripts/clean-bootstrap-repositories.sh\n'
           addition = marker + '''
 
-          - action: run
-            description: Enable Debian Trixie packages required by current Droidian Phosh
-            chroot: true
-            command: |
-              printf '%s\\n' \\
-                'Types: deb' \\
-                'URIs: https://deb.debian.org/debian' \\
-                'Suites: trixie' \\
-                'Components: main contrib non-free-firmware' \\
-                'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \\
-                > /etc/apt/sources.list.d/debian-trixie.sources
-              apt-get update
+            - action: run
+              description: Enable Debian Trixie packages required by current Droidian Phosh
+              chroot: true
+              command: |
+                printf '%s\\n' \\
+                  'Types: deb' \\
+                  'URIs: https://deb.debian.org/debian' \\
+                  'Suites: trixie' \\
+                  'Components: main contrib non-free-firmware' \\
+                  'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \\
+                  > /etc/apt/sources.list.d/debian-trixie.sources
+                apt-get update
           '''
           if marker not in s:
               raise SystemExit('Expected bootstrap cleanup marker not found; refusing to patch unknown template')
