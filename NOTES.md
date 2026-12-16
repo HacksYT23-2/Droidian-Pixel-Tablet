@@ -99,7 +99,8 @@ This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 /
 Run #8 `49768874185` extracted most vendor metadata before failing on ownership preservation in `debugfs rdump`. The files are present in its diagnostic artifact and were inspected locally. The retry now runs `debugfs` as root and checks the correct nested VINTF path.
 
 Observed:
-- Device manifest `target-level="7"`. Google's FCM table maps level 7 to Android 13/T. This is encouraging for using the official Halium 13/API33 GSI with the vendor interface, although the actual GSI boot still needs validation.
+- Device manifest `target-level="7"`. AOSP's FCM table maps level 7 to Android 13/T; Android 16 supports vendor FCM levels 6, 7, 8, 202404 and 202504. This is positive evidence that the Android 16 framework can interoperate with an API33/Android13 vendor interface. It makes the Halium 13/API33 GSI plausible at the VINTF layer, though actual GSI boot still needs validation.
+- AOSP notes that a vendor manifest may declare HAL versions newer than its target FCM, so the composer3 AIDL v5 entry still needs compatibility validation against the API33 GSI/libhybris client.
 - Graphics service is `android.hardware.graphics.composer3` AIDL version 5; allocator is AIDL version 2. Android introduced the AIDL HWC3 interface in Android 13. Upstream libhybris has an AIDL composer3 path for Android 13+, but the exact Droidian/libhybris build and service-version compatibility must be validated.
 - Google display extension `com.google.hardware.pixel.display` is present.
 - Touch service `com.google.input.ITouchContextService` is present. Stock vendor modules include `goog_touch_interface.ko` and `nvt_touch.ko`.
