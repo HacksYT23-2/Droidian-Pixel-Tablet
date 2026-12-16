@@ -175,6 +175,7 @@ jobs:
                   done
               fi
             done
+            if [[ "$part" == "vendor_dlkm" ]]; then test -s factory-audit/dlkm-metadata/vendor_dlkm/etc/init.insmod.tangorpro.cfg; fi
             sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
             stat -c "$part bytes=%s" "$image" >> factory-audit/dlkm-image-sizes.txt
           done
