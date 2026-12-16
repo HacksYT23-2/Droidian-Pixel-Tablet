@@ -9,18 +9,19 @@ on:
       - "scripts/**"
       - "configs/**"
       - "droidian/**"
-      - "Readme's/**"
+      - "Readme*"
+      - "NOTES.md"
 
 permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-build-v2-${{ github.ref }}
+  group: tangorpro-android16-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   kernel:
-    name: Build Android 13 TangorPro kernel
+    name: Build Android 16 TangorPro kernel
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -43,31 +44,30 @@ jobs:
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
           chmod a+x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
-      - name: Sync matching Google TangorPro kernel sources
+      - name: Sync matching Google TangorPro Android 16 kernel sources
         run: |
           mkdir -p "$GITHUB_WORKSPACE/kernel"
           cd "$GITHUB_WORKSPACE/kernel"
           repo init -u https://android.googlesource.com/kernel/manifest \
-            -b android-gs-tangorpro-5.10-android13-qpr3 --depth=1
-          repo sync -c -j2 --fail-fast
-      - name: Verify source layout and port config
+            -b android-gs-tangorpro-6.1-android16 --depth=1
+          repo sync -c --no-tags -j2 --fail-fast
+      - name: Verify source layout and Halium config
         run: |
           set -euxo pipefail
           test -x "$GITHUB_WORKSPACE/kernel/build_tangorpro.sh"
-          test -x "$GITHUB_WORKSPACE/kernel/private/gs-google/build_slider.sh"
-          test -d "$GITHUB_WORKSPACE/kernel/prebuilts/kernel-build-tools/linux-x86"
+          test -f "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro/build_tangorpro.sh"
+          test -f "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro/tangorpro_defconfig"
+          test -x "$GITHUB_WORKSPACE/kernel/tools/bazel"
           test -f droidian/tangorpro.fragment
           test -f configs/tangorpro-gki-build.config
           grep -q '^CONFIG_CGROUP_DEVICE=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_CGROUP_PIDS=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_PID_NS=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_USER_NS=y$' droidian/tangorpro.fragment
-      - name: Build TangorPro kernel
+      - name: Build TangorPro kernel with Halium options
         env:
           TANGORPRO_KERNEL_DIR: ${{ github.workspace }}/kernel
           BUILD_AOSP_KERNEL: "1"
-          SKIP_MRPROPER: "1"
-          FAST_BUILD: "1"
         run: |
           set -euxo pipefail
           bash ./scripts/build-kernel.sh
@@ -76,18 +76,18 @@ jobs:
         run: |
           mkdir -p build-report
           {
-            echo "TangorPro Android 13 kernel build inventory"
+            echo "TangorPro Android 16 kernel build inventory"
             echo "Commit: $GITHUB_SHA"
-            echo "Kernel branch: android-gs-tangorpro-5.10-android13-qpr3"
-            find kernel -path '*/out/*' -type f -printf '%p %s bytes\n' 2>/dev/null | sort || true
+            echo "Kernel branch: android-gs-tangorpro-6.1-android16"
+            find kernel/out/tangorpro -type f -printf '%p %s bytes\\n' 2>/dev/null | sort || true
           } > build-report/kernel-output-inventory.txt
       - name: Upload kernel build outputs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-android13-kernel-${{ github.sha }}
+          name: tangorpro-android16-kernel-${{ github.sha }}
           path: |
-            kernel/**/out/**/dist/**
+            kernel/out/tangorpro/dist/**
             build-report/kernel-output-inventory.txt
           if-no-files-found: error
           retention-days: 14
@@ -95,20 +95,20 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-kernel-build-diagnostics-${{ github.run_id }}
+          name: tangorpro-android16-kernel-diagnostics-${{ github.run_id }}
           path: |
             build-report/**
-            kernel/**/out/**/logs/**
+            kernel/out/tangorpro/**
           if-no-files-found: ignore
           retention-days: 7
       - name: Report scope and remaining device work
         if: always()
         run: |
           {
-            echo "## TangorPro build status"
-            echo "- Kernel source: Google Android 13 TangorPro 5.10 branch"
+            echo "## TangorPro Android 16 build status"
+            echo "- Google kernel branch: android-gs-tangorpro-6.1-android16"
+            echo "- GKI base: android14-6.1"
             echo "- Halium config fragment: four required namespace/cgroup options"
-            echo "- This job builds kernel outputs only."
-            echo "- It does not create a flashable Droidian image."
-            echo "- Remaining: Halium userspace/device adaptation, matching vendor firmware integration, split boot/vendor partition packaging, and physical-device validation."
+            echo "- This job builds kernel outputs only, not a flashable Droidian image."
+            echo "- Remaining: inspect matching factory images, Halium 13 GSI integration, adaptation package, Phosh rootfs integration, split boot packaging, and runtime hardware validation."
           } >> "$GITHUB_STEP_SUMMARY"
