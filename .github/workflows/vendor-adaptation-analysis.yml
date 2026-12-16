@@ -36,7 +36,7 @@ jobs:
       - name: Install image inspection tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs
+          sudo apt-get install -y --no-install-recommends e2fsprogs lz4
       - name: Inspect vendor init, display and module wiring
         run: |
           set -euo pipefail
@@ -63,6 +63,12 @@ jobs:
           sort -u adaptation-report/kernel-module-names.txt -o adaptation-report/kernel-module-names.txt
           cat adaptation-report/stock-artifact-inventory.txt
           find stock-audit -type f -name '*modules.txt' -print -exec cat {} \; > adaptation-report/stock-module-lists.txt
+          lz4 -d stock-audit/unpacked-init-boot/ramdisk adaptation-report/initboot.cpio
+          cpio -it < adaptation-report/initboot.cpio > adaptation-report/initboot-file-list.txt
+          mkdir -p adaptation-report/initboot-root
+          (cd adaptation-report/initboot-root && cpio -idmu < ../initboot.cpio)
+          grep -RInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' adaptation-report/initboot-root > adaptation-report/initboot-panel-properties.txt || true
+          grep -RInE 'primary_panel_drv|panel-boe|panel-csot|panel-samsung|tangorpro' stock-audit/unpacked-vendor-boot stock-audit/unpacked-vendor-kernel-boot > adaptation-report/vendor-boot-panel-properties.txt || true
           python3 - <<'PY'
           from pathlib import Path
           import re
