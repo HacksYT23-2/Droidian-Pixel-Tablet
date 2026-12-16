@@ -6,7 +6,6 @@ on:
     paths:
       - ".github/workflows/halium-initramfs-build.yml"
       - "droidian/**"
-      - "NOTES.md"
   workflow_dispatch:
 
 permissions:
