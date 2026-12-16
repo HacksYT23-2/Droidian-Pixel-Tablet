@@ -24,6 +24,10 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 49768538151
           path: rootfs-artifact
+      - name: Install filesystem inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs
       - name: Verify artifact checksums and ZIP integrity
         run: |
           set -euo pipefail
@@ -40,6 +44,19 @@ jobs:
           grep -Ei 'android-rootfs|rootfs\\.img|system\\.img|boot\\.img|META-INF' ../validation-report/rootfs-archive-contents.txt | head -100 > ../validation-report/rootfs-key-files.txt || true
           sha256sum "$ROOTFS" | tee ../validation-report/rootfs-sha256.txt
           stat -c 'rootfs_archive_bytes=%s' "$ROOTFS" | tee ../validation-report/rootfs-size.txt
+          unzip -p "$ROOTFS" data/rootfs.img > /tmp/droidian-rootfs.img
+          file /tmp/droidian-rootfs.img | tee ../validation-report/rootfs-image-file-type.txt
+          dumpe2fs -h /tmp/droidian-rootfs.img > ../validation-report/rootfs-filesystem-header.txt 2>&1
+          sha256sum /tmp/droidian-rootfs.img | tee ../validation-report/rootfs-image-sha256.txt
+          stat -c 'rootfs_image_bytes=%s' /tmp/droidian-rootfs.img | tee ../validation-report/rootfs-image-size.txt
+          sudo debugfs -R 'stat /usr/bin/phosh' /tmp/droidian-rootfs.img > ../validation-report/phosh-binary-stat.txt 2>&1
+          sudo debugfs -R 'stat /var/lib/lxc/android/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-stat.txt 2>&1
+          sudo debugfs -R 'dump /var/lib/dpkg/status /tmp/droidian-dpkg-status' /tmp/droidian-rootfs.img > ../validation-report/dpkg-status-extract.log 2>&1
+          grep -A3 -E '^Package: (droidian-phosh-full|android-system-gsi-33|adaptation-hybris-api33)' /tmp/droidian-dpkg-status > ../validation-report/installed-core-packages.txt
+          sudo debugfs -R 'dump /var/lib/lxc/android/android-rootfs.img /tmp/android-rootfs.img' /tmp/droidian-rootfs.img > ../validation-report/halium-gsi-extract.log 2>&1
+          file /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-file-type.txt
+          sha256sum /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-sha256.txt
+          stat -c 'halium_gsi_image_bytes=%s' /tmp/android-rootfs.img | tee ../validation-report/halium-gsi-size.txt
           echo 'Archive integrity and published SHA256SUMS checks passed.'
       - name: Upload validation report
         if: always()
