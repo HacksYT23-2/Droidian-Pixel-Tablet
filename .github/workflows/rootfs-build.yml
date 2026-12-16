@@ -74,7 +74,7 @@ jobs:
           print(p.read_text())
           p2 = Path('rootfs-templates/droidian_phosh.yaml')
           s2 = p2.read_text()
-          block = '\\n'.join([
+          block = chr(10).join([
               '  - action: apt',
               '    chroot: true',
               '    description: install droidian-extras',
@@ -83,7 +83,7 @@ jobs:
           ]) + chr(10)
           if block not in s2:
               raise SystemExit('Optional droidian-extras package block not found; refusing to alter unknown Phosh recipe')
-          s2 = s2.replace(block, '  # Optional droidian-extras omitted: its current Qt5/Qt6 extras dependency set is not resolvable from the official next + Trixie archives.\\n', 1)
+          s2 = s2.replace(block, '  # Optional droidian-extras omitted: its current Qt5/Qt6 extras dependency set is not resolvable from the official next + Trixie archives.' + chr(10), 1)
           p2.write_text(s2)
           print('Patched droidian_phosh.yaml: omitted only optional droidian-extras; kept droidian-phosh-full, phone packages, GSI and devtools.')
           print(s2)
