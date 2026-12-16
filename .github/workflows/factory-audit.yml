@@ -149,7 +149,7 @@ jobs:
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/boot.img --out factory-audit/unpacked-boot
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/vendor_boot.img --out factory-audit/unpacked-vendor-boot
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/vendor_kernel_boot.img --out factory-audit/unpacked-vendor-kernel-boot
-          python3 "$RUNNER_TEMP/unpack_bootimg.py" --boot_img factory-audit/stock-images/init_boot.img --out factory-audit/unpacked-init-boot
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/init_boot.img --out factory-audit/unpacked-init-boot
           file factory-audit/unpacked-init-boot/ramdisk > factory-audit/init-boot-ramdisk-type.txt
           strings -a factory-audit/unpacked-init-boot/ramdisk | grep -Ei 'primary_panel_drv|panel|display' > factory-audit/init-boot-panel-strings.txt || true
           find factory-audit/unpacked-boot factory-audit/unpacked-vendor-boot factory-audit/unpacked-vendor-kernel-boot -type f -printf '%p %s bytes\\n' | sort | tee factory-audit/unpacked-files.txt
