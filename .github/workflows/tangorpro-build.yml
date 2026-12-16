@@ -74,7 +74,7 @@ jobs:
           BUILD_AOSP_KERNEL: "1"
         run: |
           set -euxo pipefail
-          ./scripts/build-kernel.sh
+          bash ./scripts/build-kernel.sh
 
       - name: Inventory kernel outputs
         if: always()
