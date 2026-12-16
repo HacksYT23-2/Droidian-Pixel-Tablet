@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs kmod
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils
           df -h /
       - name: Restore official factory ZIP cache
         uses: actions/cache@v4
@@ -81,6 +81,29 @@ jobs:
           test -s factory-audit/stock-images/vendor_kernel_boot.img
           test -s factory-audit/stock-images/vendor_dlkm.img
           test -s factory-audit/stock-images/system_dlkm.img
+      - name: Extract vendor VINTF, init and hardware HAL metadata
+        run: |
+          set -euo pipefail
+          unzip -p /tmp/tangorpro-images.zip vendor.img > /tmp/tangorpro-vendor.img
+          file /tmp/tangorpro-vendor.img | tee factory-audit/vendor-image-type.txt
+          if file /tmp/tangorpro-vendor.img | grep -qi 'Android sparse image'; then
+            simg2img /tmp/tangorpro-vendor.img /tmp/tangorpro-vendor-raw.img
+          elif file /tmp/tangorpro-vendor.img | grep -qi 'ext[234] filesystem'; then
+            cp --reflink=auto /tmp/tangorpro-vendor.img /tmp/tangorpro-vendor-raw.img
+          else
+            echo 'Unrecognized vendor.img format; stop rather than guessing extraction method' >&2
+            exit 1
+          fi
+          mkdir -p factory-audit/vendor-inspection
+          debugfs -R 'ls -l /etc/vintf' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/vintf-directory.txt 2>&1
+          debugfs -R 'rdump /etc/vintf factory-audit/vendor-inspection/vintf' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/vintf-extract.log 2>&1
+          debugfs -R 'rdump /etc/init factory-audit/vendor-inspection/init' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/init-extract.log 2>&1
+          debugfs -R 'rdump /etc/permissions factory-audit/vendor-inspection/permissions' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/permissions-extract.log 2>&1
+          debugfs -R 'rdump /bin/hw factory-audit/vendor-inspection/bin-hw' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/bin-hw-extract.log 2>&1
+          debugfs -R 'rdump /lib64/hw factory-audit/vendor-inspection/lib64-hw' /tmp/tangorpro-vendor-raw.img > factory-audit/vendor-inspection/lib64-hw-extract.log 2>&1
+          find factory-audit/vendor-inspection -type f -printf '%p %s bytes\\n' | sort > factory-audit/vendor-inspection/file-inventory.txt
+          grep -RInE 'display|touch|wlan|wifi|bluetooth|usb|drm|panel|camera|composer|graphics|power' factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions > factory-audit/vendor-inspection/hardware-reference-hits.txt || true
+          test -s factory-audit/vendor-inspection/vintf/manifest.xml
       - name: Inspect boot image headers and partition image types
         run: |
           set -euo pipefail
