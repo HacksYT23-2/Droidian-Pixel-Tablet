@@ -94,6 +94,23 @@ This confirms the CP3A package's stock kernel and module ecosystem are 6.1.162 /
 - Run #5 `49767426646`: checksum, archive inventory, image extraction, header inspection and all three AOSP boot unpacks succeeded. The step failed only at the kernel-release grep because its regular expression was over-escaped; the module inspection was skipped. The actual kernel release had already been independently extracted in run #1 as `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`. Run #6 `49767833175`: success. Corrected kernel-release regex, unpacked all split boot images, extracted both DLKM images and recorded module counts/vermagic.
 - Run #7 `49768850384`: checksum and archive inventory succeeded; vendor.img was identified as an ext filesystem, but the vendor metadata extraction failed because the destination subdirectories for `debugfs rdump` had not been created. Run #8 is queued with explicit destination directories.
 
+## Successful 5.10 kernel build and validation
+
+- Kernel build run #18 `49767658244` completed successfully from Google's Android 13 TangorPro 5.10 manifest branch. Artifact ID: `16985543168`, name `tangorpro-android13-5.10-kernel-modules-48b801804d87294937dee3c2bd79dddffbe6d596`.
+- GKI kernel release in `Image`: `5.10.157-android13-4-g776d0a76f6aa`.
+- Device module vermagic suffix: `5.10.157-android13-4-g6e771b230c52`. Both share KMI `5.10-android13-4`; AOSP's GKI KMI policy allows different SCM suffixes while the KMI version remains the same.
+- 239 modules built: 185 in `vendor_kernel_boot.modules.load`, 54 in `vendor_dlkm.modules.load`, zero in `system_dlkm.modules.load`. The generated system_dlkm image is intentionally empty for this build output; do not reuse stock 6.1 system_dlkm modules.
+- Key 5.10 modules present: `synadhd.ko`, `goog_touch_interface.ko`, `nvt_touch.ko`, `mali_kbase.ko`, `exynos-drm.ko`, `panel-boe-ts110f5mlg0.ko`, `panel-csot-ppa957db2d.ko`, and `usb_f_rndis.ko`.
+- Generated images: `boot.img` (Android header v4, 64 MiB), `vendor_kernel_boot.img` (vendor header v4, includes DTB and early module ramdisk), `dtbo.img` (7 overlays), `vendor_dlkm.img` (~35 MiB), and `system_dlkm.img` (~283 KiB).
+- Kernel validation run #5 `49772215533` passed image-header, DTBO, KMI, module placement and key-driver checks. It also found that the generated `vendor_dlkm.img` does not contain `/etc/init.insmod.tangorpro.cfg`; that stock device-specific module-init file must be adapted and injected before packaging.
+
+## Required vendor adaptation identified from CP3A
+
+- Stock `vendor_dlkm/etc/init.insmod.tangorpro.cfg` explicitly loads `synadhd.ko`, `snd-soc-cs35l41-spi.ko`, and `nvt_touch.ko`. The 5.10 build has `synadhd.ko` and `nvt_touch.ko`, but not the SPI codec module; it has `snd-soc-cs35l41-i2c.ko` instead. The adapted init config must not request the absent SPI module. Audio is outside the initial acceptance target.
+- Stock CP3A `vendor/bin/init.display.sh` loads `exynos-drm`, the selected panel driver, then `gs-drm-connector` and `gs-panel`. Those last two modules are absent from the 5.10 build; the 5.10 driver stack instead includes `exynos-drm` and panel-specific modules. Patch the vendor script for the 5.10 stack before using this vendor image.
+- The built 5.10 DTBO contains BOE `boe,ts110f5mlg0` and CSOT `csot,ppa957db2d` panel overlays. The build includes matching panel modules. Do not hardcode a panel default until the actual `ro.boot.primary_panel_drv` source/selected panel is identified.
+- Factory audit workflow now also extracts vendor `build.prop` and the `init_boot.img` ramdisk to locate the panel selection property.
+
 ## Preliminary CP3A vendor/HAL inspection
 
 Run #8 `49768874185` extracted most vendor metadata before failing on ownership preservation in `debugfs rdump`. The files are present in its diagnostic artifact and were inspected locally. The retry now runs `debugfs` as root and checks the correct nested VINTF path.
