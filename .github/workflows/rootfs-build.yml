@@ -33,10 +33,18 @@ jobs:
           set -euxo pipefail
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path('rootfs-templates/recipes/droidian_base.yaml')
           s = p.read_text()
-          marker = '    script: ../scripts/clean-bootstrap-repositories.sh {{ $droidian_version }} {{ $droidian_variant }}\\n'
-          addition = marker + '''
+          pattern = r'(?m)^    script: ../scripts/clean-bootstrap-repositories\\.sh.*$'
+          m = re.search(pattern, s)
+          if not m:
+              print(repr([line for line in s.splitlines() if 'clean-bootstrap-repositories' in line]))
+              raise SystemExit('Droidian repository cleanup action not found; refusing to patch unknown template')
+          line_end = s.find('\\n', m.end())
+          if line_end < 0:
+              raise SystemExit('Unexpected end of Droidian base recipe')
+          insertion = '''
 
             - action: run
               description: Enable Debian Trixie packages required by current Droidian Phosh
@@ -60,11 +68,9 @@ jobs:
                 apt-get update
                 apt-cache policy libaccountsservice0
           '''
-          if marker not in s:
-              print(s)
-              raise SystemExit('Expected Droidian repository-cleanup marker not found; refusing to patch unknown template')
           if 'debian-trixie.sources' not in s:
-              p.write_text(s.replace(marker, addition, 1))
+              s = s[:line_end + 1] + insertion + s[line_end + 1:]
+              p.write_text(s)
           print(p.read_text())
           PY
       - name: Pull official ARM64 rootfs builder
