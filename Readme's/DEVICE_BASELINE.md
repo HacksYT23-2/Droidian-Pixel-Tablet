@@ -1,25 +1,24 @@
 # TangorPro factory image baseline
 
-Collected from the factory package in this workspace on 2026-10-07. This file records what the package actually contains so later builds can be matched to it.
+## Current target status
 
-## Device and boot chain
+The active target is the user's Android 16 Pixel Tablet installation and the factory package named `tangorpro-cp3a.261005.002.a1-factory-09b4f2ca`. The local factory directory supplied by the user is not accessible from this GitHub repository session. The image files have not been inspected in this session. Do not treat the older baseline below as describing the current device.
 
-- Device codename: `tangorpro`; Android board requirement: `tangorpro`.
-- Bootloader requirement recorded by the package: `tangorpro-14.5-12088398`.
-- SoC/device tree family: Google Tensor GS201. The extracted vendor DTB root reports `compatible = "google,gs201"`.
-- `boot.img`: Android boot header v4; kernel payload is LZ4 and reports Linux `5.10.198-android13-4-00050-g12f3388846c3-ab11920634`; ramdisk is empty.
-- `vendor_boot.img`: header v4; contains a vendor ramdisk and boot config. Its command line requests early serial output on `ttySAC0` at 115200 and uses Exynos display/boot settings.
-- `vendor_kernel_boot.img`: contains the DTB and another vendor ramdisk. Extracted DTB data is device-tree version 17.
-- `init_boot.img`: contains a 2.3 MB ramdisk.
-- `dtbo.img`: Android DT table, version 0, 4 KiB page size, 7 overlay entries.
-- `fastboot-info.txt` flashes boot artifacts separately, reboots to fastbootd, then updates the dynamic system/vendor partitions. Do not treat the system image as a standalone full-device image.
+**Release naming discrepancy:** public factory catalog data currently associates `CP3A.261005.002.A1` with Android 17, while the user reports Android 16. Verify from the actual device and package before selecting vendor artifacts. Record `ro.build.version.release`, `ro.build.id`, and the kernel release extracted from `boot.img`.
 
-## Porting implications
+## Historical baseline only: earlier Android 13 package
 
-This is a split GKI-era boot layout. A Halium/Droidian boot image must account for the separate `boot`, `init_boot`, `vendor_boot`, `vendor_kernel_boot`, and `dtbo` roles. Replacing only `boot.img` is not a complete kernel port, and the vendor DTB/ramdisks must remain compatible with the selected kernel build.
+The following findings were recorded from a different factory package on 2026-10-07. They are retained for historical reference, not as assumptions about the current package.
 
-The factory image's 5.10.198 Android 13 kernel is the matching base for this package. The LineageOS device tree declares a separate TangorPro kernel-prebuilt repository, and a separate GS201 common device repository. Any move to a newer 6.1 kernel must use its matching Lineage/vendor/kernel set rather than mixing it with these factory boot files.
+- Device codename: `tangorpro`; SoC family: Google Tensor GS201.
+- Kernel: Linux `5.10.198-android13-4-00050-g12f3388846c3-ab11920634`.
+- Split boot layout included `boot`, `init_boot`, `vendor_boot`, `vendor_kernel_boot`, and `dtbo`.
+- The old package used Android boot header v4 and separate vendor ramdisk/DTB components.
 
-## Host-side extraction performed
+Do not mix this historical Android 13 / 5.10 kernel or its vendor artifacts with the current Android 16/17 installation.
 
-The boot headers were unpacked to `/tmp/tangorpro-boot`, `/tmp/tangorpro-init-boot`, `/tmp/tangorpro-vendor-boot`, and `/tmp/tangorpro-vkb`; the DTB was decompiled to `/tmp/tangorpro-stock.dts`. The factory images in this workspace were not modified.
+## Current required inspection
+
+Once the user's actual factory images are available, inspect and record build ID and Android release; boot image header/version and kernel release; `boot`, `init_boot`, `vendor_boot`, `vendor_kernel_boot`, `dtbo`, `vbmeta*`, `vendor_dlkm`, `system_dlkm`; DTB/DTBO contents and board compatibles; vendor ramdisk contents and module lists; exact partition sizes and active slot behavior.
+
+No partition writes are authorized by this note.
