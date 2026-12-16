@@ -120,6 +120,7 @@ jobs:
           echo 'Required TangorPro Wi-Fi, touch, GPU/panel and USB RNDIS drivers are present in the generated module load lists.' | tee validation-report/key-driver-audit.txt
           mkdir -p /tmp/tangorpro-vendor-dlkm
           sudo debugfs -R 'rdump / /tmp/tangorpro-vendor-dlkm' "$DIST/vendor_dlkm.img" > validation-report/vendor-dlkm-extract.log 2>&1
+          sudo chown -R "$USER":"$USER" /tmp/tangorpro-vendor-dlkm
           find /tmp/tangorpro-vendor-dlkm -maxdepth 4 -type f -printf '%p %s bytes\n' | sort > validation-report/vendor-dlkm-files.txt
           if [[ -f /tmp/tangorpro-vendor-dlkm/etc/init.insmod.tangorpro.cfg ]]; then
             cp /tmp/tangorpro-vendor-dlkm/etc/init.insmod.tangorpro.cfg validation-report/
