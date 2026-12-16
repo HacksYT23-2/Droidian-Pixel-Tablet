@@ -51,14 +51,14 @@ jobs:
           done < adaptation-report/stock-config-paths.txt
           grep -RInE 'primary_panel_drv|init.display|synadhd|nvt_touch|gs-panel|gs-drm-connector|goog_touch_interface|rndis|composer3|ITouchContextService' stock-audit/vendor-inspection stock-audit/dlkm-metadata > adaptation-report/stock-hardware-hooks.txt || true
           find kernel-artifact -type f -name 'modules.load*' -print -exec cat {} \; > adaptation-report/kernel-modules-load.txt
-          find kernel-artifact -type f -name '*.ko' -printf '%f\\n' | sort -u > adaptation-report/kernel-module-names.txt
+          find kernel-artifact -type f -name '*.ko' -printf '%f\n' | sort -u > adaptation-report/kernel-module-names.txt
           find kernel-artifact -type f -name 'vendor_dlkm.img' -print > adaptation-report/kernel-vendor-dlkm-paths.txt
           while IFS= read -r image; do
             [[ -n "$image" ]] || continue
             mkdir -p /tmp/5.10-vendor-dlkm
             sudo debugfs -R "rdump / /tmp/5.10-vendor-dlkm" "$image" > adaptation-report/kernel-vendor-dlkm-extract.log 2>&1
             sudo chown -R "$USER":"$USER" /tmp/5.10-vendor-dlkm
-            find /tmp/5.10-vendor-dlkm -type f -name '*.ko' -printf '%f\\n' >> adaptation-report/kernel-module-names.txt
+            find /tmp/5.10-vendor-dlkm -type f -name '*.ko' -printf '%f\n' >> adaptation-report/kernel-module-names.txt
           done < adaptation-report/kernel-vendor-dlkm-paths.txt
           sort -u adaptation-report/kernel-module-names.txt -o adaptation-report/kernel-module-names.txt
           cat adaptation-report/stock-artifact-inventory.txt
