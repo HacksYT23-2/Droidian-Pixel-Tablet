@@ -16,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-android16-${{ github.ref }}
+  group: tangorpro-android13-5.10-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   kernel:
-    name: Build Android 16 TangorPro kernel
+    name: Build Android 13 TangorPro 5.10 kernel and modules
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -31,6 +31,15 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet
           df -h /
+      - name: Restore kernel source and compiler cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            kernel/.repo
+            kernel/out
+          key: tangorpro-android13-5.10-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            tangorpro-android13-5.10-${{ runner.os }}-
       - name: Install kernel build dependencies
         run: |
           sudo apt-get update
@@ -44,71 +53,75 @@ jobs:
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
           chmod a+x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
-      - name: Sync matching Google TangorPro Android 16 kernel sources
+      - name: Sync exact Google TangorPro Android 13 kernel and module sources
         run: |
+          set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/kernel"
           cd "$GITHUB_WORKSPACE/kernel"
-          repo init -u https://android.googlesource.com/kernel/manifest \
-            -b android-gs-tangorpro-6.1-android16 --depth=1
+          if [[ ! -d .repo ]]; then
+            repo init -u https://android.googlesource.com/kernel/manifest \
+              -b android-gs-tangorpro-5.10-android13-qpr3 --depth=1
+          fi
           repo sync -c --no-tags -j2 --fail-fast
+          repo manifest -r -o "$GITHUB_WORKSPACE/build-report/kernel-manifest-pinned.xml"
       - name: Verify source layout and Halium config
         run: |
           set -euxo pipefail
           test -x "$GITHUB_WORKSPACE/kernel/build_tangorpro.sh"
-          test -f "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro/build_tangorpro.sh"
-          test -f "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro/tangorpro_defconfig"
-          test -x "$GITHUB_WORKSPACE/kernel/tools/bazel"
+          test -x "$GITHUB_WORKSPACE/kernel/private/gs-google/build_slider.sh"
+          test -d "$GITHUB_WORKSPACE/kernel/prebuilts/kernel-build-tools/linux-x86"
+          test -d "$GITHUB_WORKSPACE/kernel/private/devices/google/tangorpro"
           test -f droidian/tangorpro.fragment
-          test -f configs/tangorpro-gki-build.config
           grep -q '^CONFIG_CGROUP_DEVICE=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_CGROUP_PIDS=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_PID_NS=y$' droidian/tangorpro.fragment
           grep -q '^CONFIG_USER_NS=y$' droidian/tangorpro.fragment
-      - name: Build TangorPro kernel with Halium options
+          find kernel/private/google-modules -maxdepth 3 -type d | sort > build-report/google-module-source-dirs.txt
+      - name: Build TangorPro kernel and matching modules
         env:
           TANGORPRO_KERNEL_DIR: ${{ github.workspace }}/kernel
-          BUILD_AOSP_KERNEL: "1"
+          BUILD_AOSP_KERNEL: '1'
+          SKIP_MRPROPER: '1'
+          FAST_BUILD: '1'
         run: |
           set -euxo pipefail
           bash ./scripts/build-kernel.sh
-      - name: Inventory kernel outputs
+      - name: Verify built config and inventory outputs
         if: always()
         run: |
           mkdir -p build-report
-          {
-            echo "TangorPro Android 16 kernel build inventory"
-            echo "Commit: $GITHUB_SHA"
-            echo "Kernel branch: android-gs-tangorpro-6.1-android16"
-            find kernel/out/tangorpro -type f -printf '%p %s bytes\\n' 2>/dev/null | sort || true
-          } > build-report/kernel-output-inventory.txt
-      - name: Upload kernel build outputs
+          find kernel -path '*/out/*' -type f -printf '%p %s bytes\\n' 2>/dev/null | sort > build-report/kernel-output-inventory.txt
+          find kernel -path '*/out/*' -name '.config' -type f -print -exec grep -E '^(CONFIG_CGROUP_DEVICE|CONFIG_CGROUP_PIDS|CONFIG_PID_NS|CONFIG_USER_NS|CONFIG_ANDROID_BINDER_IPC|CONFIG_ANDROID_BINDERFS)=' {} \\; > build-report/halium-config-audit.txt || true
+          cat build-report/kernel-output-inventory.txt
+          cat build-report/halium-config-audit.txt
+      - name: Upload kernel and module build outputs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-android16-kernel-${{ github.sha }}
+          name: tangorpro-android13-5.10-kernel-modules-${{ github.sha }}
           path: |
-            kernel/out/tangorpro/dist/**
-            build-report/kernel-output-inventory.txt
+            kernel/**/out/**/dist/**
+            build-report/**
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
       - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-android16-kernel-diagnostics-${{ github.run_id }}
+          name: tangorpro-android13-5.10-build-diagnostics-${{ github.run_id }}
           path: |
             build-report/**
-            kernel/out/tangorpro/**
+            kernel/**/out/**/logs/**
           if-no-files-found: ignore
-          retention-days: 7
-      - name: Report scope and remaining device work
+          retention-days: 14
+      - name: Report scope and compatibility warning
         if: always()
         run: |
           {
-            echo "## TangorPro Android 16 build status"
-            echo "- Google kernel branch: android-gs-tangorpro-6.1-android16"
-            echo "- GKI base: android14-6.1"
-            echo "- Halium config fragment: four required namespace/cgroup options"
-            echo "- This job builds kernel outputs only, not a flashable Droidian image."
-            echo "- Remaining: inspect matching factory images, Halium 13 GSI integration, adaptation package, Phosh rootfs integration, split boot packaging, and runtime hardware validation."
+            echo '## TangorPro Android 13 kernel build'
+            echo '- Source branch: android-gs-tangorpro-5.10-android13-qpr3'
+            echo '- This build compiles kernel and manifest-provided Google modules only.'
+            echo '- It does not prove compatibility with the CP3A.261005.002.A1 Android 17 factory vendor stack.'
+            echo '- No 6.1 modules are used or copied into this 5.10 build.'
+            echo '- Boot packaging is blocked until exact factory kernel/vendor compatibility is established.'
           } >> "$GITHUB_STEP_SUMMARY"
