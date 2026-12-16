@@ -271,3 +271,12 @@ No action on the tablet is required yet. No partition has been written.
 - Candidate image packaging workflow `.github/workflows/candidate-images.yml` was added to repack the 5.10 boot image, create empty v4 init_boot, repack stock CP1A vendor_boot with the official Halium initramfs, copy matching 5.10 vendor_kernel_boot/DTBO/vendor_dlkm/system_dlkm, include stock recovery images and exact partition size checks, and produce FLASH.md plus SHA256SUMS. It is still experimental and has not been hardware boot-tested.
 - Actionlint run #19 `49918571241` found ShellCheck warnings in candidate and vendor analysis scripts (unsafe find/cp glob and sudo redirection/append style). Fixed with null-delimited xargs, non-sudo debugfs read and grouped file writes; workflow lint now includes vendor adaptation analysis.
 - No tablet writes have occurred.
+
+## Candidate image packaging CI corrections
+
+- Candidate packaging run #2 `49918498602` failed during validation because the loop passed DTBO (not an Android boot image) to AOSP unpack_bootimg; run #3 `49918560702` used the fix and proceeded.
+- Candidate packaging run #4 `49918702413` failed when the first checksum pass tried to hash the stock-backup directory. Replaced it with null-delimited recursive file hashing; candidate run #5 `49918844410` is using that fix.
+- Actionlint run #20 `49918702297` and #21 `49918830016` failed on ShellCheck warnings from the previous workflow revisions (find/cp safety and privileged cpio redirection). Those lines are now fixed; the current lint run will check the updated workflows.
+- Candidate image guide was cleaned: rootfs ZIP is installed in recovery first (its setup script does not flash kernel images), then the boot/DLKM images are flashed. Stock images for boot, init_boot, dtbo, vendor_boot, vendor_kernel_boot, vendor_dlkm, system_dlkm and vbmeta chain are included for recovery. CI has not executed any flash/erase/slot-change command.
+- Workflow triggers for large rootfs downloads were narrowed so NOTES-only commits don't cause unnecessary 1.46GB downloads. Candidate and initramfs package jobs now run only on their own workflow/source changes.
+- Kernel build run #33 `49914853149` remains in progress in Google's TangorPro 5.10 build step. Vendor adaptation analysis run #8 `49917526836` remains in progress while extracting stock init_boot ramdisk and matching display properties.
