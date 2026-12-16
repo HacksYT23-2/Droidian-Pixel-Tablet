@@ -92,7 +92,7 @@ jobs:
         run: |
           mkdir -p build-report
           find kernel -path '*/out/*' -type f -printf '%p %s bytes\\n' 2>/dev/null | sort > build-report/kernel-output-inventory.txt
-          find kernel -path '*/out/*' -name '.config' -type f -print -exec grep -E '^(CONFIG_CGROUP_DEVICE|CONFIG_CGROUP_PIDS|CONFIG_PID_NS|CONFIG_USER_NS|CONFIG_ANDROID_BINDER_IPC|CONFIG_ANDROID_BINDERFS)=' {} \\; > build-report/halium-config-audit.txt || true
+          find kernel -path '*/out/*' -name '.config' -type f -print -exec grep -E '^(CONFIG_CGROUP_DEVICE|CONFIG_CGROUP_PIDS|CONFIG_PID_NS|CONFIG_USER_NS|CONFIG_ANDROID_BINDER_IPC|CONFIG_ANDROID_BINDERFS)=' {} \; > build-report/halium-config-audit.txt || true
           cat build-report/kernel-output-inventory.txt
           cat build-report/halium-config-audit.txt
       - name: Upload kernel and module build outputs
