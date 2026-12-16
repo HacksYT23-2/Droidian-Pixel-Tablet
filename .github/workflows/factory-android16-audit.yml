@@ -167,7 +167,7 @@ jobs:
           {
             echo '## Verified TangorPro factory image audit'
             echo '- Factory ZIP SHA-256 was checked against the value published by Google.'
-            echo '- CP1A.260505.005 is identified by Google as Android 17.0.0.'
+            echo '- CP1A.260505.005 is identified by Google as Android 16.0.0.'
             echo '- This job inspects stock images only; it does not flash or modify a device.'
             echo '- Keep Android 13 / 5.10 outputs separate from the factory kernel and module generation.'
           } >> "$GITHUB_STEP_SUMMARY"
