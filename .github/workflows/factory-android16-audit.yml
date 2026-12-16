@@ -165,13 +165,16 @@ jobs:
               modinfo -F vermagic "$module" >> "factory-audit/$part-module-vermagic.txt" 2>&1 || true
             done < "factory-audit/$part-modules.txt"
             mkdir -p "factory-audit/dlkm-metadata/$part"
-            find "$RUNNER_TEMP/$part/etc" "$RUNNER_TEMP/$part/lib/modules" -type f \\( -name "*.cfg" -o -name "modules.load" -o -name "modules.blocklist" -o -name "modules.dep" -o -name "modules.alias" -o -name "modules.softdep" -o -name "modules.order" -o -name "modules.symbols" \\) -print0 |
-              while IFS= read -r -d "" meta; do
-                rel="${meta#"$RUNNER_TEMP/$part"/}"
-                mkdir -p "factory-audit/dlkm-metadata/$part/$(dirname "$rel")"
-                cp "$meta" "factory-audit/dlkm-metadata/$part/$rel"
-              done
-            sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
+            for metadata_root in "$RUNNER_TEMP/$part/etc" "$RUNNER_TEMP/$part/lib/modules"; do
+              if [[ -d "$metadata_root" ]]; then
+                find "$metadata_root" -type f \( -name "*.cfg" -o -name "modules.load" -o -name "modules.blocklist" -o -name "modules.dep" -o -name "modules.alias" -o -name "modules.softdep" -o -name "modules.order" -o -name "modules.symbols" \) -print0 |
+                  while IFS= read -r -d "" meta; do
+                    rel="${meta#"$RUNNER_TEMP/$part"/}"
+                    mkdir -p "factory-audit/dlkm-metadata/$part/$(dirname "$rel")"
+                    cp "$meta" "factory-audit/dlkm-metadata/$part/$rel"
+                  done
+              fi
+            done            sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
             stat -c "$part bytes=%s" "$image" >> factory-audit/dlkm-image-sizes.txt
           done
       - name: Summarize verified factory facts
