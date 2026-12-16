@@ -1,0 +1,181 @@
+name: Audit official TangorPro Android 16 factory image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/factory-android16-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tangorpro-android16-factory-audit
+  cancel-in-progress: false
+
+jobs:
+  factory:
+    name: Verify factory package, boot chain and stock modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      FACTORY_ZIP: /tmp/tangorpro-cp1a-factory.zip
+      FACTORY_SHA256: 75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils
+          df -h /
+      - name: Restore official factory ZIP cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/tangorpro-cp1a-factory.zip
+          key: tangorpro-factory-cp1a-260505-005-75e3f7d4
+      - name: Download and verify official Google factory image
+        run: |
+          set -euo pipefail
+          mkdir -p factory-audit
+          if [[ ! -s "$FACTORY_ZIP" ]]; then
+            curl --fail --location --retry 5 --retry-all-errors --continue-at - \
+              https://dl.google.com/dl/android/aosp/tangorpro-cp1a.260505.005-factory-75e3f7d4.zip \
+              -o "$FACTORY_ZIP"
+          fi
+          echo "$FACTORY_SHA256  $FACTORY_ZIP" | sha256sum --check --strict
+          stat -c 'factory_zip_bytes=%s' "$FACTORY_ZIP" | tee factory-audit/download.txt
+          sha256sum "$FACTORY_ZIP" | tee -a factory-audit/download.txt
+          echo 'factory_url=https://dl.google.com/dl/android/aosp/tangorpro-cp1a.260505.005-factory-75e3f7d4.zip' >> factory-audit/download.txt
+      - name: Inventory package and extract matching boot and DLKM images
+        run: |
+          set -euo pipefail
+          unzip -Z1 "$FACTORY_ZIP" | tee factory-audit/outer-archive-files.txt
+          unzip -l "$FACTORY_ZIP" | tee factory-audit/outer-archive-sizes.txt
+          IMAGE_MEMBER="$(unzip -Z1 "$FACTORY_ZIP" | grep -E '(^|/)image-tangorpro-[^/]+\.zip$' | head -n1)"
+          test -n "$IMAGE_MEMBER"
+          echo "inner_image_archive=$IMAGE_MEMBER" | tee factory-audit/package-selection.txt
+          INNER_ZIP="/tmp/tangorpro-cp1a-images.zip"
+          unzip -p "$FACTORY_ZIP" "$IMAGE_MEMBER" > "$INNER_ZIP"
+          unzip -Z1 "$INNER_ZIP" | tee factory-audit/inner-archive-files.txt
+          unzip -l "$INNER_ZIP" | tee factory-audit/inner-archive-sizes.txt
+          mkdir -p factory-audit/stock-images
+          for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img dtbo.img vbmeta.img vbmeta_system.img vbmeta_vendor.img vendor_dlkm.img system_dlkm.img; do
+            if unzip -Z1 "$INNER_ZIP" | grep -Fxq "$image"; then
+              unzip -p "$INNER_ZIP" "$image" > "factory-audit/stock-images/$image"
+              stat -c "$image %s bytes" "factory-audit/stock-images/$image" >> factory-audit/image-sizes.txt
+              sha256sum "factory-audit/stock-images/$image" >> factory-audit/image-sha256.txt
+            fi
+          done
+          for metadata in android-info.txt fastboot-info.txt; do
+            if unzip -Z1 "$INNER_ZIP" | grep -Fxq "$metadata"; then
+              unzip -p "$INNER_ZIP" "$metadata" > "factory-audit/$metadata"
+            fi
+          done
+          for metadata in flash-all.sh flash-base.sh; do
+            MEMBER="$(unzip -Z1 "$FACTORY_ZIP" | grep -E "(^|/)$metadata$" | head -n1 || true)"
+            if [[ -n "$MEMBER" ]]; then unzip -p "$FACTORY_ZIP" "$MEMBER" > "factory-audit/$metadata"; fi
+          done
+          test -s factory-audit/stock-images/boot.img
+          test -s factory-audit/stock-images/vendor_boot.img
+          test -s factory-audit/stock-images/vendor_kernel_boot.img
+          test -s factory-audit/stock-images/vendor_dlkm.img
+          test -s factory-audit/stock-images/system_dlkm.img
+      - name: Extract vendor VINTF, init and hardware HAL metadata
+        run: |
+          set -euo pipefail
+          unzip -p /tmp/tangorpro-cp1a-images.zip vendor.img > /tmp/tangorpro-cp1a-vendor.img
+          file /tmp/tangorpro-cp1a-vendor.img | tee factory-audit/vendor-image-type.txt
+          if file /tmp/tangorpro-cp1a-vendor.img | grep -qi 'Android sparse image'; then
+            simg2img /tmp/tangorpro-cp1a-vendor.img /tmp/tangorpro-cp1a-vendor-raw.img
+          elif file /tmp/tangorpro-cp1a-vendor.img | grep -qi 'ext[234] filesystem'; then
+            cp --reflink=auto /tmp/tangorpro-cp1a-vendor.img /tmp/tangorpro-cp1a-vendor-raw.img
+          else
+            echo 'Unrecognized vendor.img format; stop rather than guessing extraction method' >&2
+            exit 1
+          fi
+          mkdir -p factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions factory-audit/vendor-inspection/bin-hw factory-audit/vendor-inspection/lib64-hw
+          debugfs -R 'ls -l /etc/vintf' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/vintf-directory.txt 2>&1
+          debugfs -R 'rdump /etc/vintf factory-audit/vendor-inspection/vintf' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/vintf-extract.log 2>&1
+          debugfs -R 'rdump /etc/init factory-audit/vendor-inspection/init' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/init-extract.log 2>&1
+          debugfs -R 'rdump /etc/permissions factory-audit/vendor-inspection/permissions' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/permissions-extract.log 2>&1
+          debugfs -R 'rdump /bin/hw factory-audit/vendor-inspection/bin-hw' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/bin-hw-extract.log 2>&1
+          debugfs -R 'rdump /lib64/hw factory-audit/vendor-inspection/lib64-hw' /tmp/tangorpro-cp1a-vendor-raw.img > factory-audit/vendor-inspection/lib64-hw-extract.log 2>&1
+          find factory-audit/vendor-inspection -type f -printf '%p %s bytes\\n' | sort > factory-audit/vendor-inspection/file-inventory.txt
+          grep -RInE 'display|touch|wlan|wifi|bluetooth|usb|drm|panel|camera|composer|graphics|power' factory-audit/vendor-inspection/vintf factory-audit/vendor-inspection/init factory-audit/vendor-inspection/permissions > factory-audit/vendor-inspection/hardware-reference-hits.txt || true
+          test -s factory-audit/vendor-inspection/vintf/manifest.xml
+      - name: Inspect boot image headers and partition image types
+        run: |
+          set -euo pipefail
+          file factory-audit/stock-images/* | tee factory-audit/image-file-types.txt
+          python3 - <<'PY'
+          import os, struct, hashlib
+          from pathlib import Path
+          root=Path('factory-audit/stock-images')
+          out=[]
+          def inspect(name):
+              p=root/name
+              if not p.exists(): return
+              b=p.read_bytes()
+              magic=b[:8]
+              out.append(f'{name}: bytes={len(b)} sha256={hashlib.sha256(b).hexdigest()} magic={magic!r}')
+              if magic==b'ANDROID!':
+                  hv=struct.unpack_from('<I',b,40)[0]
+                  out.append(f'  android_boot_header_version={hv}')
+                  if hv>=3: out.append(f'  kernel_size={struct.unpack_from("<I",b,8)[0]} ramdisk_size={struct.unpack_from("<I",b,12)[0]} header_size={struct.unpack_from("<I",b,20)[0]}')
+              elif magic==b'VNDRBOOT':
+                  hv=struct.unpack_from('<I',b,8)[0]
+                  out.append(f'  vendor_boot_header_version={hv} page_size={struct.unpack_from("<I",b,12)[0]} kernel_addr={struct.unpack_from("<I",b,16)[0]} ramdisk_addr={struct.unpack_from("<I",b,20)[0]}')
+              elif b[:4]==b'AVB0': out.append('  image_type=Android Verified Boot vbmeta')
+              elif len(b)>=4 and struct.unpack_from('<I',b,0)[0]==0xed26ff3a: out.append('  image_type=Android sparse image')
+              elif len(b)>=4 and struct.unpack_from('>I',b,0)[0]==0xd7b7ab1e: out.append('  image_type=DTBO')
+          for name in sorted(os.listdir(root)): inspect(name)
+          Path('factory-audit/boot-header-report.txt').write_text('\n'.join(out)+'\n')
+          PY
+          cat factory-audit/boot-header-report.txt
+      - name: Unpack boot, vendor boot and vendor kernel boot with AOSP tooling
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/mkbootimg"
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/boot.img --out factory-audit/unpacked-boot
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/vendor_boot.img --out factory-audit/unpacked-vendor-boot
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img factory-audit/stock-images/vendor_kernel_boot.img --out factory-audit/unpacked-vendor-kernel-boot
+          find factory-audit/unpacked-boot factory-audit/unpacked-vendor-boot factory-audit/unpacked-vendor-kernel-boot -type f -printf '%p %s bytes\\n' | sort | tee factory-audit/unpacked-files.txt
+          strings -a factory-audit/unpacked-boot/kernel | grep -oE '(^|[^0-9])[0-9][.][0-9]+[.][0-9]+-android[0-9]+-[0-9]+-g[0-9a-f]+-ab[0-9]+' | sed 's/^[^0-9]//' | sort -u | tee factory-audit/kernel-release-candidates.txt
+          grep -E '^[0-9][.][0-9]+[.][0-9]+-android' factory-audit/kernel-release-candidates.txt
+      - name: Inspect stock vendor_dlkm and system_dlkm module sets
+        run: |
+          set -euo pipefail
+          for part in vendor_dlkm system_dlkm; do
+            image="factory-audit/stock-images/$part.img"
+            file "$image" | tee "factory-audit/$part-file-type.txt"
+            dumpe2fs -h "$image" > "factory-audit/$part-filesystem-header.txt" 2>&1
+            mkdir -p "$RUNNER_TEMP/$part"
+            debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "factory-audit/$part-extract.log" 2>&1
+            find "$RUNNER_TEMP/$part" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort > "factory-audit/$part-modules.txt"
+            while IFS= read -r module; do
+              [[ -n "$module" ]] || continue
+              echo "===== $module =====" >> "factory-audit/$part-module-vermagic.txt"
+              modinfo -F vermagic "$module" >> "factory-audit/$part-module-vermagic.txt" 2>&1 || true
+            done < "factory-audit/$part-modules.txt"
+            sha256sum "$image" >> factory-audit/dlkm-image-sha256.txt
+            stat -c "$part bytes=%s" "$image" >> factory-audit/dlkm-image-sizes.txt
+          done
+      - name: Summarize verified factory facts
+        if: always()
+        run: |
+          {
+            echo '## Verified TangorPro factory image audit'
+            echo '- Factory ZIP SHA-256 was checked against the value published by Google.'
+            echo '- CP1A.260505.005 is identified by Google as Android 17.0.0.'
+            echo '- This job inspects stock images only; it does not flash or modify a device.'
+            echo '- Keep Android 13 / 5.10 outputs separate from the factory kernel and module generation.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified factory audit and required stock components
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp1a-260505-005-android16-factory-audit
+          path: factory-audit/**
+          if-no-files-found: error
+          retention-days: 30
