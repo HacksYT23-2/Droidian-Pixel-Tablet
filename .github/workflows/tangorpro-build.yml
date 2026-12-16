@@ -1,0 +1,40 @@
+name: TangorPro Droidian build pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/tangorpro-build.yml"
+      - "scripts/**"
+      - "configs/**"
+      - "Readme's/**"
+
+permissions:
+  contents: read
+
+jobs:
+  port-readiness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit port inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f scripts/build-kernel.sh
+          test -f configs/tangorpro-gki-build.config
+          test -f configs/tangorpro-device.config
+          test -f configs/tangorpro-stock.config
+          {
+            echo "## TangorPro port readiness"
+            echo "- Repository scaffolding: present"
+            echo "- Droidian device adaptation package: not yet present"
+            echo "- Halium boot: not yet validated"
+            echo "- Flashable image: not produced"
+            echo ""
+            echo "This is a readiness audit, not an image build."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ ! -f droidian/tangorpro.fragment || ! -f droidian/deviceinfo ]]; then
+            echo "::warning::Droidian adaptation files are missing; image packaging cannot proceed."
+          fi
