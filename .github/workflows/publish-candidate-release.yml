@@ -1,0 +1,84 @@
+name: Publish experimental TangorPro candidate to GitHub Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-candidate-release.yml"
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    name: Publish validated candidate package as prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download successful candidate package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-droidian-phosh-api33-5.10-candidate-images
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49919330409
+          path: downloaded
+      - name: Inspect artifact and create release archive
+        run: |
+          set -euo pipefail
+          find downloaded -maxdepth 3 -type f -printf '%p %s bytes\n' | sort
+          test -s downloaded/candidate-images/boot.img
+          test -s downloaded/candidate-images/vendor_boot.img
+          test -s downloaded/candidate-images/vendor_kernel_boot.img
+          test -s downloaded/candidate-images/FLASH.md
+          test -s downloaded/candidate-images/SHA256SUMS
+          cd downloaded
+          zip -r -9 ../tangorpro-droidian-phosh-api33-5.10-experimental.zip candidate-images reports
+          cd ..
+          sha256sum tangorpro-droidian-phosh-api33-5.10-experimental.zip > RELEASE_SHA256SUMS.txt
+      - name: Write release notes
+        run: |
+          cat > RELEASE_NOTES.md <<'EOF'
+          # TangorPro Droidian Phosh API33 / Android 13 5.10 candidate
+
+          **Pre-release / experimental. Not boot-tested on physical hardware. Do not flash casually.**
+
+          This archive contains candidate boot-chain images, matching 5.10 kernel module images,
+          stock recovery copies for modified partitions, image size/header reports, checksums,
+          and FLASH.md. It is an early bring-up package, not a supported or confirmed working
+          Droidian tablet port. It may fail to boot and display/touch/Wi-Fi/USB networking are
+          not validated.
+
+          Target: Google Pixel Tablet (tangorpro, GS201), Android 16 vendor stack CP1A.260505.005.
+          Candidate base: Android 13 / Linux 5.10 TangorPro kernel plus Halium 13 generic initramfs
+          and generic Droidian Phosh API33 rootfs installer. Kernel/vendor compatibility remains
+          unproven. Do not mix with other Android 16 firmware revisions or 6.1 modules.
+
+          Package artifact source: successful GitHub Actions candidate packaging run #9
+          (run ID 49919330409). It uses a prior successful 5.10 kernel build artifact; the latest
+          kernel config audit/build is still being corrected, so this release does not represent
+          the final revised kernel configuration.
+
+          The generic Phosh rootfs ZIP is separate from this boot-image archive. Its installer
+          was audited and does not flash boot, dtbo or vbmeta images. Check the recorded rootfs
+          SHA-256 and obtain the matching ZIP from the build artifact/source URL before use.
+
+          Before any device write, read candidate-images/FLASH.md and make a complete off-device
+          backup. Restore/recovery is described there. Bootloader must remain unlocked. No CI
+          workflow has flashed, erased, or changed slots on a tablet.
+
+          Please report boot logs and hardware status; a successful CI image-format check is not
+          evidence of a working physical-device boot.
+          EOF
+      - name: Create GitHub prerelease and upload archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tangorpro-phosh-api33-5.10-experimental-20261216 \
+            tangorpro-droidian-phosh-api33-5.10-experimental.zip RELEASE_SHA256SUMS.txt \
+            --repo "${{ github.repository }}" \
+            --title "TangorPro Droidian Phosh API33 / 5.10 Experimental Candidate" \
+            --notes-file RELEASE_NOTES.md \
+            --prerelease
