@@ -73,7 +73,7 @@ module_count="$(find "$MODULES_VERSION_DIR" -type f -name '*.ko' | wc -l)"
 
 # Validate every module path listed by the Google build before copying it.
 while IFS= read -r entry || [[ -n "$entry" ]]; do
-  [[ -z "$entry" || "$entry" == #* ]] && continue
+  [[ -z "$entry" || "$entry" == "#"* ]] && continue
   entry="${entry#./}"
   [[ -f "$MODULES_VERSION_DIR/$entry" ]] || {
     echo "modules.load entry is absent from the early vendor ramdisk: $entry" >&2
