@@ -299,3 +299,9 @@ No action on the tablet is required yet. No partition has been written.
 
 - Refined the RNDIS config after checking Linux 5.10 Kconfig: CONFIG_USB_CONFIGFS_RNDIS is a bool that selects USB_F_RNDIS=y, so setting it y forces the function built-in and conflicts with the intended modular vendor-DLKM packaging. For Droidian configfs tethering, keep CONFIG_USB_CONFIGFS=y and CONFIG_USB_F_RNDIS=m; userspace can load usb_f_rndis.ko and instantiate the RNDIS configfs function. Removed the configfs RNDIS bool from the fragment and post-defconfig, and audit now checks CONFIG_USB_CONFIGFS=y, CONFIG_USB_F_RNDIS=m and the actual usb_f_rndis.ko module file.
 - Kernel run #38 was triggered with the earlier RNDIS bool setting; it is not promoted. The correct modular RNDIS config is now committed (fragment 9359185, GKI config 87cefe5, workflow audit 63ed734) and triggers a fresh run #39.
+
+## GitHub Release publishing
+
+- Added `.github/workflows/publish-candidate-release.yml` to publish the successful experimental candidate package from workflow run #9 (`49919330409`, artifact ID `17054348947`) as a GitHub prerelease with archive SHA-256. Release notes clearly warn it is not physically boot-tested and is based on a previous successful kernel build, not the latest corrected config audit.
+- Publishing run #1 `49979396782` is queued: https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/49979396782
+- No physical device writes were performed. This is a candidate release, not a working/validated OS image.
