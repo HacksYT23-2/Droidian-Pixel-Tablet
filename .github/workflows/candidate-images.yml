@@ -121,7 +121,7 @@ jobs:
           import pathlib, re
           boot_header = pathlib.Path("reports/android13-boot-header.txt").read_text()
           vendor_header = pathlib.Path("reports/android13-vendor-boot-header.txt").read_text()
-          boot = re.search(r"(?m)^cmdline:\s*(.*)$", boot_header)
+          boot = re.search(r"(?m)^command line args:\s*(.*)$", boot_header)
           vendor = re.search(r"(?m)^vendor command line args:\s*(.*)$", vendor_header)
           if not boot or not boot.group(1).strip():
               raise SystemExit("Android 13 boot.img command line is missing")
@@ -246,7 +246,7 @@ jobs:
           import pathlib, re
           boot_header = pathlib.Path("reports/header-boot.img.txt").read_text()
           vendor_header = pathlib.Path("reports/header-vendor_boot.img.txt").read_text()
-          boot_match = re.search(r"(?m)^cmdline:\s*(.*)$", boot_header)
+          boot_match = re.search(r"(?m)^command line args:\s*(.*)$", boot_header)
           vendor_match = re.search(r"(?m)^vendor command line args:\s*(.*)$", vendor_header)
           if not boot_match or not boot_match.group(1).strip():
               raise SystemExit("candidate boot.img command line is empty")
