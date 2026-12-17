@@ -1,11 +1,10 @@
 name: Package TangorPro Droidian 5.10 boot candidate
 
 on:
-  workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ["TangorPro Droidian build pipeline"]
+    types: [completed]
     branches: [main]
-    paths:
-      - ".github/workflows/candidate-images.yml"
 
 permissions:
   actions: read
@@ -13,19 +12,28 @@ permissions:
 
 jobs:
   package:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Download successful 5.10 kernel/module build
+
+      - name: Free runner disk space
+        run: |
+          set -euxo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Download kernel and module outputs from the successful build
         uses: actions/download-artifact@v4
         with:
-          name: tangorpro-android13-5.10-kernel-modules-48b801804d87294937dee3c2bd79dddffbe6d596
+          name: tangorpro-android13-5.10-kernel-modules-${{ github.event.workflow_run.head_sha }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 49767658244
+          run-id: ${{ github.event.workflow_run.id }}
           path: kernel-artifact
-      - name: Download Android 16 CP1A factory audit and stock boot images
+
+      - name: Download verified Android 16 CP1A factory audit and rollback images
         uses: actions/download-artifact@v4
         with:
           name: tangorpro-cp1a-260505-005-android16-factory-audit
@@ -33,6 +41,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 49914481785
           path: factory-audit
+
       - name: Download official Halium generic initramfs
         uses: actions/download-artifact@v4
         with:
@@ -41,6 +50,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 49916680206
           path: initramfs-artifact
+
       - name: Download validated generic Phosh rootfs ZIP
         uses: actions/download-artifact@v4
         with:
@@ -49,6 +59,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 49768538151
           path: rootfs-artifact
+
       - name: Download official TangorPro adaptation package skeleton
         uses: actions/download-artifact@v4
         with:
@@ -57,57 +68,149 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 49915963646
           path: adaptation-artifact
-      - name: Install image validation tools and fetch AOSP mkbootimg
+
+      - name: Install image validation and initramfs tools
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs file unzip
+          sudo apt-get install -y --no-install-recommends e2fsprogs file unzip lz4 cpio kmod
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/mkbootimg"
           python3 "$RUNNER_TEMP/mkbootimg/mkbootimg.py" --help > mkbootimg-help.txt
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --help > unpack-bootimg-help.txt
-      - name: Repack boot and vendor_boot with Halium initramfs
+
+      - name: Download and verify matching Android 13 TangorPro boot metadata
+        env:
+          FACTORY_URL: https://dl.google.com/dl/android/aosp/tangorpro-tq3a.230605.009.a1-factory-6e0496d1.zip
+          FACTORY_SHA256: 6e0496d1eb40223bf43ac2f0da76e648330722b978d6613e59ad0ea5b8eb580d
         run: |
-          set -euo pipefail
-          mkdir -p candidate-images reports candidate-images/stock-backup
-          DIST="$(find kernel-artifact -type f -name 'vendor_kernel_boot.img' -print0 | xargs -0 -r dirname)"
-          test -s "$DIST/boot.img"
+          set -Eeuo pipefail
+          mkdir -p android13-source reports/android13-source
+          curl --fail --location --retry 5 --retry-all-errors --continue-at - "$FACTORY_URL" -o "$RUNNER_TEMP/tangorpro-android13-factory.zip"
+          echo "$FACTORY_SHA256  $RUNNER_TEMP/tangorpro-android13-factory.zip" | sha256sum --check --strict
+          IMAGE_MEMBER="$(unzip -Z1 "$RUNNER_TEMP/tangorpro-android13-factory.zip" | grep -E '(^|/)image-tangorpro-[^/]+[.]zip$' | head -n1)"
+          test -n "$IMAGE_MEMBER"
+          unzip -p "$RUNNER_TEMP/tangorpro-android13-factory.zip" "$IMAGE_MEMBER" > "$RUNNER_TEMP/tangorpro-android13-images.zip"
+          unzip -Z1 "$RUNNER_TEMP/tangorpro-android13-images.zip" | grep -Fxq boot.img
+          unzip -Z1 "$RUNNER_TEMP/tangorpro-android13-images.zip" | grep -Fxq vendor_boot.img
+          unzip -p "$RUNNER_TEMP/tangorpro-android13-images.zip" boot.img > android13-source/boot.img
+          unzip -p "$RUNNER_TEMP/tangorpro-android13-images.zip" vendor_boot.img > android13-source/vendor_boot.img
+          printf '%s\n' \
+            "factory_url=$FACTORY_URL" \
+            "factory_sha256=$FACTORY_SHA256" \
+            "factory_build=TQ3A.230605.009.A1" \
+            "factory_android=13.0.0" \
+            "inner_archive=$IMAGE_MEMBER" \
+            > reports/android13-source/factory-provenance.txt
+          rm -f "$RUNNER_TEMP/tangorpro-android13-factory.zip" "$RUNNER_TEMP/tangorpro-android13-images.zip"
+
+      - name: Rebuild Halium initramfs with early UFS and boot-storage modules
+        run: |
+          set -Eeuo pipefail
+          DIST="$(find kernel-artifact -type f -name vendor_kernel_boot.img -print0 | xargs -0 -r dirname)"
+          test -s "$DIST/Image"
           test -s "$DIST/vendor_kernel_boot.img"
-          test -s "$DIST/dtbo.img"
-          test -s "$DIST/vendor_dlkm.img"
-          test -s "$DIST/system_dlkm.img"
-          STOCK_BOOT="factory-audit/stock-images/boot.img"
-          STOCK_INIT_BOOT="factory-audit/stock-images/init_boot.img"
-          STOCK_VENDOR_BOOT="factory-audit/stock-images/vendor_boot.img"
-          HALIUM_INITRAMFS="initramfs-artifact/halium-initramfs.img"
-          test -s "$STOCK_BOOT"
-          test -s "$STOCK_INIT_BOOT"
-          test -s "$STOCK_VENDOR_BOOT"
-          test -s "$HALIUM_INITRAMFS"
+          test -s "$DIST/vendor_kernel_boot.modules.load"
+          test -s initramfs-artifact/halium-initramfs.img
+
+          mkdir -p reports/unpack-android13-boot reports/unpack-android13-vendor-boot reports/unpack-kernel-vendor-boot
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img android13-source/boot.img --out reports/unpack-android13-boot > reports/android13-boot-header.txt
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img android13-source/vendor_boot.img --out reports/unpack-android13-vendor-boot > reports/android13-vendor-boot-header.txt
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "$DIST/vendor_kernel_boot.img" --out reports/unpack-kernel-vendor-boot > reports/kernel-vendor-boot-header.txt
+
+          python3 - <<'PY'
+          import pathlib, re
+          boot_header = pathlib.Path("reports/android13-boot-header.txt").read_text()
+          vendor_header = pathlib.Path("reports/android13-vendor-boot-header.txt").read_text()
+          boot = re.search(r"(?m)^cmdline:\s*(.*)$", boot_header)
+          vendor = re.search(r"(?m)^vendor command line args:\s*(.*)$", vendor_header)
+          if not boot or not boot.group(1).strip():
+              raise SystemExit("Android 13 boot.img command line is missing")
+          if not vendor or not vendor.group(1).strip():
+              raise SystemExit("Android 13 vendor_boot command line is missing")
+          boot_cmdline = boot.group(1).strip()
+          vendor_cmdline = vendor.group(1).strip()
+          merged = f"{boot_cmdline} {vendor_cmdline}"
+          if not re.search(r"(^|\s)bootconfig(\s|$)", merged):
+              raise SystemExit("Android 13 command line does not include the bootconfig parameter")
+          if not re.search(r"(^|\s)(console|earlycon)=", merged):
+              raise SystemExit("Android 13 command line has no serial console or earlycon setting")
+          pathlib.Path("reports/android13-boot-cmdline.txt").write_text(boot_cmdline + "\n")
+          pathlib.Path("reports/android13-vendor-cmdline.txt").write_text(vendor_cmdline + "\n")
+          pathlib.Path("reports/android13-combined-cmdline.txt").write_text(merged + "\n")
+          print("Android 13 boot command line:", boot_cmdline)
+          print("Android 13 vendor command line:", vendor_cmdline)
+          print("bootconfig parameter and serial console: PASS")
+          PY
+
+          BOOTCONFIG="reports/unpack-android13-vendor-boot/bootconfig"
+          EARLY_RAMDISK="reports/unpack-kernel-vendor-boot/vendor_ramdisk00"
+          test -s "$BOOTCONFIG"
+          test -s "$EARLY_RAMDISK"
+          file "$EARLY_RAMDISK" | tee reports/early-vendor-ramdisk-file-type.txt
+          KERNEL_RELEASE="$(strings -a "$DIST/Image" | sed -n 's/^Linux version \([^ ]*\).*/\1/p' | head -n1)"
+          test -n "$KERNEL_RELEASE"
+          bash scripts/prepare-halium-initramfs.sh \
+            initramfs-artifact/halium-initramfs.img \
+            "$EARLY_RAMDISK" \
+            "$DIST/vendor_kernel_boot.modules.load" \
+            "$KERNEL_RELEASE" \
+            reports/halium-initramfs-with-early-modules.img \
+            2>&1 | tee reports/halium-initramfs-module-audit.txt
+          gzip -t reports/halium-initramfs-with-early-modules.img
+          grep -q '^result=PASS$' reports/halium-initramfs-module-audit.txt
+          grep -q 'ufs_exynos_core' reports/halium-initramfs-module-audit.txt
+          cp "$BOOTCONFIG" reports/android13-vendor-bootconfig
+          sha256sum reports/android13-vendor-bootconfig > reports/android13-vendor-bootconfig.sha256
+
+      - name: Assemble and validate candidate boot-chain images
+        run: |
+          set -Eeuo pipefail
+          mkdir -p candidate-images candidate-images/stock-backup reports
+
+          DIST="$(find kernel-artifact -type f -name vendor_kernel_boot.img -print0 | xargs -0 -r dirname)"
+          HALIUM_INITRAMFS="reports/halium-initramfs-with-early-modules.img"
+          ANDROID13_BOOT_CMDLINE="$(cat reports/android13-boot-cmdline.txt)"
+          ANDROID13_VENDOR_CMDLINE="$(cat reports/android13-vendor-cmdline.txt)"
+          BOOT_CMDLINE="$ANDROID13_BOOT_CMDLINE"
+          if ! grep -Eq '(^|[[:space:]])bootconfig([[:space:]]|$)' <<< "$BOOT_CMDLINE $ANDROID13_VENDOR_CMDLINE"; then
+            BOOT_CMDLINE="$BOOT_CMDLINE bootconfig"
+          fi
+          BOOT_CMDLINE="$BOOT_CMDLINE droidian.lvm.disable"
+
+          for file in "$DIST/boot.img" "$DIST/vendor_kernel_boot.img" "$DIST/dtbo.img" "$DIST/vendor_dlkm.img" "$DIST/system_dlkm.img" "$DIST/vendor_kernel_boot.modules.load"; do
+            test -s "$file"
+          done
+          for file in factory-audit/stock-images/boot.img factory-audit/stock-images/init_boot.img factory-audit/stock-images/vendor_boot.img "$HALIUM_INITRAMFS"; do
+            test -s "$file"
+          done
+
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "$DIST/boot.img" --out reports/kernel-unpack > reports/kernel-header.txt
           KERNEL_IMAGE="reports/kernel-unpack/kernel"
           test -s "$KERNEL_IMAGE"
-          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "$STOCK_VENDOR_BOOT" --out reports/stock-vendor-boot-unpack > reports/stock-vendor-boot-header.txt
-          STOCK_BOOTCONFIG="reports/stock-vendor-boot-unpack/bootconfig"
-          test -s "$STOCK_BOOTCONFIG"
-          STOCK_VENDOR_CMDLINE="$(sed -n 's/.*cmdline: //p' reports/stock-vendor-boot-header.txt | head -1)"
+          ANDROID13_BOOTCONFIG="reports/unpack-android13-vendor-boot/bootconfig"
+          test -s "$ANDROID13_BOOTCONFIG"
+
           python3 "$RUNNER_TEMP/mkbootimg/mkbootimg.py" \
             --kernel "$KERNEL_IMAGE" --ramdisk /dev/null \
             --header_version 4 --os_version 16.0.0 --os_patch_level 2026-05 \
-            --pagesize 4096 --board tangorpro --cmdline "droidian.lvm.disable" \
+            --pagesize 4096 --board tangorpro --cmdline "$BOOT_CMDLINE" \
             --output candidate-images/boot.img
+
           python3 "$RUNNER_TEMP/mkbootimg/mkbootimg.py" \
             --kernel /dev/null --ramdisk /dev/null \
             --header_version 4 --os_version 16.0.0 --os_patch_level 2026-05 \
             --pagesize 4096 --board tangorpro --cmdline "" \
             --output candidate-images/init_boot.img
+
           python3 "$RUNNER_TEMP/mkbootimg/mkbootimg.py" \
             --header_version 4 --pagesize 2048 --board tangorpro \
-            --vendor_cmdline "$STOCK_VENDOR_CMDLINE" \
-            --vendor_bootconfig "$STOCK_BOOTCONFIG" \
+            --vendor_cmdline "$ANDROID13_VENDOR_CMDLINE" \
+            --vendor_bootconfig "$ANDROID13_BOOTCONFIG" \
             --vendor_boot candidate-images/vendor_boot.img \
             --ramdisk_type platform --ramdisk_name droidian \
             --vendor_ramdisk_fragment "$HALIUM_INITRAMFS" \
             --dtb /dev/null
+
           cp "$DIST/vendor_kernel_boot.img" candidate-images/vendor_kernel_boot.img
           cp "$DIST/dtbo.img" candidate-images/dtbo.img
           cp "$DIST/vendor_dlkm.img" candidate-images/vendor_dlkm.img
@@ -115,31 +218,58 @@ jobs:
           cp "$DIST/vendor_dlkm.modules.load" reports/5.10-vendor-modules.load
           cp "$DIST/system_dlkm.modules.load" reports/5.10-system-modules.load
           cp "$DIST/vendor_kernel_boot.modules.load" reports/5.10-early-modules.load
+
           ROOTFS="$(find rootfs-artifact -type f -name 'droidian-*.zip' -print -quit)"
           test -s "$ROOTFS"
           unzip -Z1 "$ROOTFS" > reports/rootfs-zip-file-list.txt
           unzip -p "$ROOTFS" setup.sh > reports/rootfs-setup.sh
           grep -nE "boot.img|dtbo.img|vbmeta.img|vendor_boot|init_boot|vendor_kernel_boot|vendor_dlkm|system_dlkm|rootfs.img|resize2fs" reports/rootfs-setup.sh > reports/rootfs-install-behavior.txt
           if grep -Eq "^data/boot/(boot|dtbo|vbmeta)[.]img" reports/rootfs-zip-file-list.txt; then
-            echo "Generic rootfs archive contains boot flash images; do not proceed without installer patching." >&2
+            echo "Generic rootfs archive unexpectedly contains boot flash images." >&2
             exit 1
           fi
           sha256sum "$ROOTFS" > reports/rootfs-artifact-sha256.txt
           stat -c "rootfs_zip_bytes=%s" "$ROOTFS" > reports/rootfs-artifact-size.txt
+
           cp factory-audit/stock-images/boot.img factory-audit/stock-images/init_boot.img factory-audit/stock-images/dtbo.img factory-audit/stock-images/vendor_boot.img factory-audit/stock-images/vendor_kernel_boot.img factory-audit/stock-images/vendor_dlkm.img factory-audit/stock-images/system_dlkm.img factory-audit/stock-images/vbmeta.img factory-audit/stock-images/vbmeta_system.img factory-audit/stock-images/vbmeta_vendor.img candidate-images/stock-backup/
           find adaptation-artifact -type f -name '*.deb' -print0 | xargs -0 -r cp -t candidate-images/
+
           file candidate-images/* | tee reports/image-file-types.txt
           for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img; do
             python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "candidate-images/$image" --out "reports/unpack-$image" > "reports/header-$image.txt"
           done
           grep -H 'boot image header version: 4' reports/header-boot.img.txt reports/header-init_boot.img.txt > reports/android-boot-header-v4.txt
           grep -H 'vendor boot image header version: 4' reports/header-vendor_boot.img.txt reports/header-vendor_kernel_boot.img.txt > reports/vendor-boot-header-v4.txt
+
+          python3 - <<'PY'
+          import pathlib, re
+          header = pathlib.Path("reports/header-vendor_boot.img.txt").read_text()
+          m = re.search(r"(?m)^vendor command line args:\s*(.*)$", header)
+          if not m or not m.group(1).strip():
+              raise SystemExit("candidate vendor_boot command line is empty")
+          combined = pathlib.Path("reports/android13-combined-cmdline.txt").read_text()
+          if "bootconfig" not in combined.split():
+              raise SystemExit("bootconfig handoff is missing from the Android 13 command line")
+          if not re.search(r"(^|\s)(console|earlycon)=", combined):
+              raise SystemExit("console/earlycon setting is missing")
+          initrd = pathlib.Path("reports/halium-initramfs-module-audit.txt").read_text()
+          if "ufs_exynos_core" not in initrd or "result=PASS" not in initrd:
+              raise SystemExit("Halium initramfs UFS module integration did not pass")
+          flash = pathlib.Path("candidate-images/FLASH.md").read_text()
+          if flash.index("fastboot flash vendor_dlkm") > flash.index("fastboot flash boot"):
+              raise SystemExit("fastbootd logical partitions must be flashed before boot partitions")
+          if flash.index("mke2fs") > flash.index("sideload the separate generic Droidian Phosh API33 rootfs ZIP"):
+              raise SystemExit("userdata must be formatted before rootfs installation")
+          print("Four boot-chain hard gates: PASS")
+          PY
+
           e2fsck -fn candidate-images/vendor_dlkm.img > reports/vendor-dlkm-e2fsck.txt 2>&1
           e2fsck -fn candidate-images/system_dlkm.img > reports/system-dlkm-e2fsck.txt 2>&1
           stat -c '%n %s bytes' candidate-images/* | sort > reports/image-sizes.txt
+
           python3 - <<'PY'
           import os
-          limits={
+          limits = {
               'boot.img':'boot.img',
               'init_boot.img':'init_boot.img',
               'vendor_boot.img':'vendor_boot.img',
@@ -148,82 +278,102 @@ jobs:
               'vendor_dlkm.img':'vendor_dlkm.img',
               'system_dlkm.img':'system_dlkm.img',
           }
-          for name,stock_name in limits.items():
-              candidate_size=os.path.getsize('candidate-images/'+name)
-              stock_size=os.path.getsize('candidate-images/stock-backup/'+stock_name)
-              if candidate_size>stock_size:
+          for name, stock_name in limits.items():
+              candidate_size = os.path.getsize('candidate-images/' + name)
+              stock_size = os.path.getsize('candidate-images/stock-backup/' + stock_name)
+              if candidate_size > stock_size:
                   raise SystemExit(f'{name} is {candidate_size} bytes, exceeds stock image size {stock_size}')
           PY
-          find candidate-images -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > candidate-images/SHA256SUMS
-          cp reports/image-sizes.txt candidate-images/IMAGE_SIZES.txt
-          cp reports/image-file-types.txt candidate-images/IMAGE_FILE_TYPES.txt
+
           cat > candidate-images/FLASH.md <<'EOF'
-          # TangorPro Droidian Phosh API33 / Android 13 5.10 candidate flash guide
+          # TangorPro Droidian Phosh API33 / Android 13 5.10 candidate
 
-          WARNING: experimental candidate; not boot-tested on a physical Pixel Tablet.
-          The package uses the Google Android 13 TangorPro 5.10 kernel and its matching
-          modules, official Halium generic initramfs, Droidian API33 Phosh rootfs, and
-          Android 16 CP1A.260505.005 boot metadata. It replaces init_boot's Android
-          generic ramdisk with an empty v4 image and uses Halium initramfs as the platform
-          vendor ramdisk in vendor_boot. This boot flow must be reviewed before writing
-          any partition. The target must be on the matching CP1A.260505.005 vendor stack.
+          **Experimental only. Not boot-tested on physical hardware. Do not treat this as a supported port.**
 
-          ## Backup before touching anything
-          1. Record fastboot getvar current-slot and fastboot getvar all.
-          2. In OrangeFox, make a full backup of boot, init_boot, dtbo, vendor_boot,
-             vendor_kernel_boot, vendor_dlkm, system_dlkm, vbmeta, vbmeta_system,
-             vbmeta_vendor, super metadata and userdata. Copy it off-device.
-          3. This package includes stock CP1A images for every boot/DLKM/vbmeta partition
-             changed by the candidate, but keep a separate full backup of userdata.
-          4. Keep the exact CP1A.260505.005 Google factory image. Never relock the bootloader.
+          This package combines the Google TangorPro Android 13 / Linux 5.10 kernel and matching 5.10 modules, a Halium 13 initramfs with early UFS modules, a generic Droidian Phosh API33 rootfs, Android 13 boot command-line/bootconfig metadata, and stock CP1A.260505.005 recovery images.
 
-          ## Installation order (not approved or executed by CI)
-          1. Boot OrangeFox recovery before flashing the custom kernel. Sideload the
-             separately published generic Droidian Phosh API33 rootfs ZIP. Its SHA-256 is
-             in reports/rootfs-artifact-sha256.txt. The audited ZIP contains no boot,
-             dtbo or vbmeta images; setup.sh only installs rootfs.img into userdata,
-             resizes it to 8GB and creates the Halium GSI symlink.
-          2. Reboot to bootloader fastboot. Disable AVB verification using the matching
-             stock CP1A vbmeta images:
+          Kernel/vendor compatibility is still unproven: the target's Android 16 CP1A.260505.005 vendor stack uses a 6.1.145 kernel generation, while this candidate uses 5.10.157. This package does not prove that the Android 16 userspace HALs or vendor services will work with the 5.10 kernel. Display, touch, Wi-Fi and complete device adaptation also remain experimental. No CI job has flashed or boot-tested a tablet.
+
+          ## Before any device writes
+
+          1. Confirm the tablet is the Google Pixel Tablet tangorpro, the bootloader is unlocked, and the installed factory build matches CP1A.260505.005. Do not downgrade the installed Android firmware to Android 13 to match the command-line source.
+          2. Save fastboot getvar current-slot and fastboot getvar all.
+          3. Make a full off-device backup of userdata and the following partitions: boot, init_boot, dtbo, vendor_boot, vendor_kernel_boot, vendor_dlkm, system_dlkm, vbmeta, vbmeta_system, vbmeta_vendor, plus super metadata. The stock boot/DLKM/vbmeta image copies in stock-backup/ are only a partial recovery aid; they do not replace a complete device backup.
+          4. Keep the exact Google CP1A.260505.005 factory package available. Never relock the bootloader.
+
+          ## Destructive userdata preparation
+
+          **Formatting userdata erases all Android apps, settings and user files. There is no undo.** Back up anything needed before continuing.
+
+          Boot a compatible recovery while the stock boot chain is intact. Confirm the userdata block node exists before using it:
+          ls -l /dev/block/by-name/userdata
+          Unmount /data, then format userdata as an unencrypted ext4 filesystem:
+          umount /data
+          mke2fs -F -t ext4 -m 0 /dev/block/by-name/userdata
+          Verify that blkid /dev/block/by-name/userdata reports TYPE="ext4" and that the partition can be mounted. If the node is absent, mke2fs is unavailable, or ext4 is not reported, stop. Do not guess another partition path.
+
+          Only after formatting and verification, sideload the separate generic Droidian Phosh API33 rootfs ZIP from the matching workflow artifact. The rootfs ZIP SHA-256 is recorded in reports/rootfs-artifact-sha256.txt. Its installer places rootfs.img into userdata, resizes it and creates the Halium Android GSI symlink. The rootfs ZIP does not flash boot-chain or vbmeta images.
+
+          ## Flash logical partitions first, while stock recovery/fastbootd is still available
+
+          1. Reboot to bootloader fastboot.
+          2. Disable AVB verification using the matching stock CP1A vbmeta images:
              fastboot --disable-verity --disable-verification flash vbmeta stock-backup/vbmeta.img
              fastboot --disable-verity --disable-verification flash vbmeta_system stock-backup/vbmeta_system.img
              fastboot --disable-verity --disable-verification flash vbmeta_vendor stock-backup/vbmeta_vendor.img
-          3. Flash the physical active-slot boot chain:
-             fastboot flash boot boot.img
-             fastboot flash init_boot init_boot.img
-             fastboot flash dtbo dtbo.img
-             fastboot flash vendor_boot vendor_boot.img
-             fastboot flash vendor_kernel_boot vendor_kernel_boot.img
-          4. Enter fastbootd for logical partitions:
+          3. Enter fastbootd before replacing any physical boot/recovery partition:
              fastboot reboot fastboot
+          4. While stock fastbootd is still running, flash the logical dynamic partitions:
              fastboot flash vendor_dlkm vendor_dlkm.img
              fastboot flash system_dlkm system_dlkm.img
-          5. Reboot system only after every image is flashed and verified.
+          5. Return to bootloader fastboot:
+             fastboot reboot bootloader
+
+          ## Flash physical boot-chain partitions last
+
+          Only after both logical DLKM partitions have been written and fastboot has returned to the bootloader:
+          fastboot flash boot boot.img
+          fastboot flash init_boot init_boot.img
+          fastboot flash dtbo dtbo.img
+          fastboot flash vendor_boot vendor_boot.img
+          fastboot flash vendor_kernel_boot vendor_kernel_boot.img
+
+          Do not switch slots. Do not relock the bootloader. Reboot only after all images have been flashed and verified.
 
           ## Recovery
-          If boot fails, hold Volume Down + Power to return to bootloader fastboot.
-          Restore the stock-backup images for boot, init_boot, dtbo, vendor_boot and
-          vendor_kernel_boot in bootloader fastboot. Restore vbmeta, vbmeta_system and
-          vbmeta_vendor from stock-backup with normal fastboot flash (no disable flags).
-          Reboot to fastbootd and restore stock vendor_dlkm and system_dlkm.
-          If any backup is missing or a partition cannot be restored, use the matching
-          Google CP1A.260505.005 factory package and its official flash-all.sh; factory
-          flashing normally wipes userdata. Keep the bootloader unlocked.
 
-          No flash, erase or slot-change command has been run by CI.
+          If the custom boot chain fails, return to bootloader fastboot with Volume Down + Power. Restore the stock physical boot-chain images first: boot, init_boot, dtbo, vendor_boot and vendor_kernel_boot. Then reboot to stock fastbootd and restore stock vendor_dlkm and system_dlkm. Restore the stock vbmeta, vbmeta_system and vbmeta_vendor images with normal fastboot flash commands. If any backup is missing or restoration fails, use the exact matching Google CP1A.260505.005 factory package and its official flash-all.sh; factory restoration normally wipes userdata.
+
+          No flash, erase, format, or slot-change command is executed by GitHub Actions. Formatting and all installation commands above are documentation only and must be independently reviewed before use.
           EOF
+
           find candidate-images -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > candidate-images/SHA256SUMS
+          cp reports/image-sizes.txt candidate-images/IMAGE_SIZES.txt
+          cp reports/image-file-types.txt candidate-images/IMAGE_FILE_TYPES.txt
           cat reports/image-sizes.txt
           cat reports/android-boot-header-v4.txt
           cat reports/vendor-boot-header-v4.txt
-      - name: Upload candidate boot images and rootfs
+          cat reports/halium-initramfs-module-audit.txt
+
+          mkdir -p rootfs-publish
+          cp "$ROOTFS" rootfs-publish/
+
+      - name: Upload candidate boot images and validation reports
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-droidian-phosh-api33-5.10-candidate-images
+          name: tangorpro-droidian-phosh-api33-5.10-candidate-images-${{ github.event.workflow_run.head_sha }}
           path: |
             candidate-images/**
             reports/**
             mkbootimg-help.txt
             unpack-bootimg-help.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload separate Phosh rootfs ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-droidian-phosh-api33-rootfs-${{ github.event.workflow_run.head_sha }}
+          path: rootfs-publish/*.zip
           if-no-files-found: error
           retention-days: 30
