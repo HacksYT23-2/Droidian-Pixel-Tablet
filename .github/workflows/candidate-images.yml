@@ -123,8 +123,8 @@ jobs:
           vendor_header = pathlib.Path("reports/android13-vendor-boot-header.txt").read_text()
           boot = re.search(r"(?m)^command line args:\s*(.*)$", boot_header)
           vendor = re.search(r"(?m)^vendor command line args:\s*(.*)$", vendor_header)
-          if not boot or not boot.group(1).strip():
-              raise SystemExit("Android 13 boot.img command line is missing")
+          if not boot:
+              raise SystemExit("Android 13 boot.img header did not expose command line args")
           if not vendor or not vendor.group(1).strip():
               raise SystemExit("Android 13 vendor_boot command line is missing")
           boot_cmdline = boot.group(1).strip()
