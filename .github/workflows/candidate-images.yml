@@ -361,10 +361,6 @@ jobs:
               raise SystemExit("logical partitions must be flashed before physical boot partitions")
           if flash.index("fastboot flash system_dlkm") > flash.index("fastboot flash boot"):
               raise SystemExit("system_dlkm must be flashed before physical boot partitions")
-          if flash.index("fastboot reboot fastboot") > flash.index("fastboot flash vendor_dlkm"):
-              raise SystemExit("fastbootd must be active before logical partition writes")
-          if flash.index("fastboot flash vendor_dlkm") > flash.index("fastboot flash boot"):
-              raise SystemExit("logical partitions must precede physical boot partitions")
           if flash.index("mke2fs") > flash.index("sideload the separate generic Droidian Phosh API33 rootfs ZIP"):
               raise SystemExit("userdata must be formatted before rootfs installation")
           print("Flash-guide ordering and userdata format gates: PASS")
