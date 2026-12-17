@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Check out port
         uses: actions/checkout@v4
+      - name: Validate Bash helper syntax
+        run: bash -n scripts/build-kernel.sh scripts/prepare-halium-initramfs.sh
       - name: Free runner disk space
         run: |
           set -euxo pipefail
@@ -108,7 +110,6 @@ jobs:
           find kernel/out/mixed -type f -name usb_f_rndis.ko -print -quit | grep -q .
           grep -Eq '(^|/)kernel/drivers/scsi/ufs/ufs-exynos-core[.]ko$' "$DIST/vendor_kernel_boot.modules.load"
           grep -Eq '(^|/)kernel/drivers/scsi/ufs/ufs-pixel-fips140[.]ko$' "$DIST/vendor_kernel_boot.modules.load"
-          grep -q 'kernel/drivers/phy/exynos' "$DIST/vendor_kernel_boot.modules.load" || true
           strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee build-report/kernel-release.txt
           cp "$DEVICE_CONFIG" build-report/device-kernel.config
           cp "$DIST/vendor_kernel_boot.modules.load" build-report/early-modules.load
