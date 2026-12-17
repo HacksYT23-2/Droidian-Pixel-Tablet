@@ -73,6 +73,7 @@ module_count="$(find "$MODULES_VERSION_DIR" -type f -name '*.ko' | wc -l)"
 
 # Validate every module path listed by the Google build before copying it.
 while IFS= read -r entry || [[ -n "$entry" ]]; do
+  entry="${entry%$'\r'}"
   [[ -z "$entry" || "$entry" == "#"* ]] && continue
   entry="${entry#./}"
   [[ -f "$MODULES_VERSION_DIR/$entry" ]] || {
@@ -99,107 +100,22 @@ for item in "$DEST/$MODULES_VERSION"/*; do
 done
 rmdir "$DEST/$MODULES_VERSION"
 
-# Convert kernel/.../module.ko paths to module names for modprobe.
-awk '
-  {
-    sub(/\r$/, "")
-    if ($0 == "" || $0 ~ /^[[:space:]]*#/) next
-    name = $1
-    sub(/^.*\//, "", name)
-    sub(/\.ko([.].*)?$/, "", name)
-    gsub(/-/, "_", name)
-    print name
-  }
-' "$MODULES_LOAD" > "$DEST/modules.load"
-[[ -s "$DEST/modules.load" ]] || {
-  echo "The generated top-level /lib/modules/modules.load is empty." >&2
-  exit 1
-}
-
-# The running kernel release may have a different SCM suffix from the GKI
-# vendor-module release. Expose the flattened module root under uname -r.
-ln -sfn . "$DEST/$KERNEL_RELEASE"
-
-# Verify that modprobe can resolve every requested early module using the
-# exact lookup path and release string used by the initramfs.
-while IFS= read -r module || [[ -n "$module" ]]; do
-  [[ -z "$module" || "$module" == \#* ]] && continue
-  modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
-    echo "modprobe cannot resolve early module: $module" >&2
+# Convert kernel/.../module.ko paths to module names for modprobe without
+# invoking an external text parser. Preserve the original load order.
+: > "$DEST/modules.load"
+while IFS= read -r entry || [[ -n "$entry" ]]; do
+  entry="${entry%$'\r'}"
+  [[ -z "$entry" || "$entry" == "#"* ]] && continue
+  name="${entry##*/}"
+  name="${name%%.ko*}"
+  name="${name//-/_}"
+  [[ -n "$name" ]] || {
+    echo "Could not derive a module name from modules.load entry: $entry" >&2
     exit 1
   }
-done < "$DEST/modules.load"
-
-grep -Eq '^ufs_exynos_core$' "$DEST/modules.load" || {
-  echo "The UFS core driver is not listed in the top-level modules.load." >&2
-  exit 1
-}
-find "$DEST" -type f -name 'ufs-exynos-core.ko' -print -quit | grep -q . || {
-  echo "The UFS core driver is absent from the rebuilt Halium initramfs." >&2
-  exit 1
-}
-find "$DEST" -type f -name 'modules.dep' -print -quit | grep -q . || {
-  echo "depmod did not create modules.dep in the flattened module tree." >&2
-  exit 1
-}
-
-tmp_output="$OUTPUT.tmp"
-(
-  cd "$INITRD"
-  find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0
-) | gzip -9 > "$tmp_output"
-gzip -t "$tmp_output"
-mv -f "$tmp_output" "$OUTPUT"
-
-{
-  echo "halium_initramfs=$OUTPUT"
-  echo "kernel_release=$KERNEL_RELEASE"
-  echo "early_module_release=$MODULES_VERSION"
-  echo "early_module_count=$module_count"
-  echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
-  echo "ufs_driver=$(find "$DEST" -type f -name 'ufs-exynos-core.ko' -print -quit)"
-  echo "modules_dep=$DEST/modules.dep"
-  echo "result=PASS"
-} | tee /dev/stderr
-\r'}"
-  [[ -z "$entry" || "$entry" == \#* ]] && continue
-  entry="${entry#./}"
-  [[ -f "$MODULES_VERSION_DIR/$entry" ]] || {
-    echo "modules.load entry is absent from the early vendor ramdisk: $entry" >&2
-    exit 1
-  }
+  printf '%s\n' "$name" >> "$DEST/modules.load"
 done < "$MODULES_LOAD"
 
-DEST="$INITRD/lib/modules"
-mkdir -p "$DEST/$MODULES_VERSION"
-cp -a "$MODULES_VERSION_DIR/." "$DEST/$MODULES_VERSION/"
-
-# Generate dependency metadata while modules are still in their normal
-# versioned directory. Halium later creates /lib/modules/$(uname -r) as a
-# symlink to /lib/modules, so the generated metadata is flattened alongside
-# the module tree below.
-depmod -a -b "$INITRD" "$MODULES_VERSION"
-
-# Move the version directory contents to /lib/modules itself. This matches
-# the layout expected by scripts/halium::load_kernel_modules().
-shopt -s dotglob nullglob
-for item in "$DEST/$MODULES_VERSION"/*; do
-  mv -f "$item" "$DEST/"
-done
-rmdir "$DEST/$MODULES_VERSION"
-
-# Convert kernel/.../module.ko paths to module names for modprobe.
-awk '
-  {
-    sub(/\\r$/, "")
-    if ($0 == "" || $0 ~ /^[[:space:]]*#/) next
-    name = $1
-    sub(/^.*\\//, "", name)
-    sub(/\\.ko([.].*)?$/, "", name)
-    gsub(/-/, "_", name)
-    print name
-  }
-' "$MODULES_LOAD" > "$DEST/modules.load"
 [[ -s "$DEST/modules.load" ]] || {
   echo "The generated top-level /lib/modules/modules.load is empty." >&2
   exit 1
