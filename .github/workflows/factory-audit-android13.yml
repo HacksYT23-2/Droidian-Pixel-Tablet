@@ -1,0 +1,170 @@
+name: Audit TangorPro Android 13 factory images (find the kernel match)
+
+# Read-only. Downloads each official Android 13 factory image for tangorpro,
+# verifies Google's SHA-256, unpacks the boot images and stock modules, and
+# reports whether the stock kernel and modules match the 5.10 source this
+# repo builds:
+#   kernel/common  776d0a76f6aa  ->  5.10.157-android13-4-g776d0a76f6aa
+#   kernel/gs      6e771b230c52  ->  module vermagic suffix g6e771b230c52
+# It never flashes or modifies a device.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: TD2A.230203.028
+            file: tangorpro-td2a.230203.028-factory-55b7fab7.zip
+            sha256: 55b7fab7178e0cc88a70d432d73edf498ace0277d81ee34867aeaa943b46a7fa
+          - build: TQ3A.230605.009.A1
+            file: tangorpro-tq3a.230605.009.a1-factory-6e0496d1.zip
+            sha256: 6e0496d1eb40223bf43ac2f0da76e648330722b978d6613e59ad0ea5b8eb580d
+          - build: TQ3A.230705.001.B4
+            file: tangorpro-tq3a.230705.001.b4-factory-42ee72b7.zip
+            sha256: 42ee72b73f845ad6540c3196646278d69e8b20e1a4c5a5a45205ca04d647e96f
+          - build: TQ3A.230805.001.B1
+            file: tangorpro-tq3a.230805.001.b1-factory-a80c8245.zip
+            sha256: a80c82456d60193103f26f19be5efc8702e3b78b66659ed8b9248074b519c64a
+          - build: TQ3A.230901.001.B1
+            file: tangorpro-tq3a.230901.001.b1-factory-5ca0683c.zip
+            sha256: 5ca0683c5fdc33a4bb77e6648d76382bdc9a0bf37f15af5ae4dcb302b6530837
+    env:
+      WANT_KERNEL_HASH: 776d0a76f6aa
+      WANT_MODULE_HASH: 6e771b230c52
+    steps:
+      - name: Install tools
+        run: |
+          set -euxo pipefail
+          sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod lz4 cpio android-sdk-libsparse-utils unzip file
+          df -h /
+      - name: Download and verify the official factory image
+        env:
+          FILE: ${{ matrix.file }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p audit
+          curl --fail --location --retry 5 --retry-all-errors \
+            "https://dl.google.com/dl/android/aosp/$FILE" -o /tmp/factory.zip
+          echo "$SHA256  /tmp/factory.zip" | sha256sum --check --strict
+          stat -c 'factory_zip_bytes=%s' /tmp/factory.zip | tee audit/download.txt
+          echo "build=${{ matrix.build }}" | tee -a audit/download.txt
+          echo "file=$FILE" | tee -a audit/download.txt
+      - name: Extract stock images
+        run: |
+          set -euo pipefail
+          IMAGE_MEMBER="$(unzip -Z1 /tmp/factory.zip | grep -E '(^|/)image-tangorpro-[^/]+\.zip$' | head -n1)"
+          test -n "$IMAGE_MEMBER"
+          unzip -p /tmp/factory.zip "$IMAGE_MEMBER" > /tmp/images.zip
+          unzip -Z1 /tmp/images.zip | tee audit/inner-archive-files.txt
+          mkdir -p audit/stock-images
+          for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img dtbo.img vbmeta.img vbmeta_system.img vbmeta_vendor.img vendor_dlkm.img system_dlkm.img; do
+            if unzip -Z1 /tmp/images.zip | grep -Fxq "$image"; then
+              unzip -p /tmp/images.zip "$image" > "audit/stock-images/$image"
+              stat -c "$image %s bytes" "audit/stock-images/$image" | tee -a audit/image-sizes.txt
+              sha256sum "audit/stock-images/$image" >> audit/image-sha256.txt
+            else
+              echo "$image: not present in this build" | tee -a audit/image-sizes.txt
+            fi
+          done
+          for metadata in android-info.txt fastboot-info.txt; do
+            if unzip -Z1 /tmp/images.zip | grep -Fxq "$metadata"; then
+              unzip -p /tmp/images.zip "$metadata" > "audit/$metadata"
+            fi
+          done
+          test -s audit/stock-images/boot.img
+      - name: Unpack boot images and read the stock kernel release
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/mkbootimg"
+          for img in boot vendor_boot vendor_kernel_boot init_boot; do
+            if [ -s "audit/stock-images/$img.img" ]; then
+              python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "audit/stock-images/$img.img" --out "audit/unpacked-$img" > "audit/unpack-$img.txt" 2>&1 || echo "unpack of $img.img failed (see unpack-$img.txt)"
+            fi
+          done
+          KERNEL=audit/unpacked-boot/kernel
+          test -s "$KERNEL"
+          file "$KERNEL" | tee audit/kernel-file-type.txt
+          if grep -qi 'LZ4' audit/kernel-file-type.txt; then
+            lz4 -dc "$KERNEL" > audit/kernel.Image
+          elif grep -qi 'gzip' audit/kernel-file-type.txt; then
+            gzip -dc "$KERNEL" > audit/kernel.Image
+          else
+            cp "$KERNEL" audit/kernel.Image
+          fi
+          strings -a audit/kernel.Image | grep -oE '5[.]10[.][0-9]+-android13-[0-9]+[A-Za-z0-9._-]*' | sort -u | tee audit/kernel-release-candidates.txt
+          strings -a audit/kernel.Image | grep -m1 '^Linux version ' | tee audit/linux-version-line.txt || true
+      - name: Read stock module vermagic (vendor_dlkm and early vendor ramdisk)
+        run: |
+          set -uo pipefail
+          : > audit/module-vermagic-summary.txt
+          if [ -s audit/stock-images/vendor_dlkm.img ]; then
+            mkdir -p "$RUNNER_TEMP/vendor_dlkm"
+            sudo debugfs -R "rdump / $RUNNER_TEMP/vendor_dlkm" audit/stock-images/vendor_dlkm.img > audit/vendor_dlkm-extract.log 2>&1
+            sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/vendor_dlkm"
+            find "$RUNNER_TEMP/vendor_dlkm" -name '*.ko' | sort > audit/vendor_dlkm-modules.txt
+            while IFS= read -r m; do
+              printf '%s %s\n' "$(basename "$m")" "$(modinfo -F vermagic "$m" 2>/dev/null)"
+            done < audit/vendor_dlkm-modules.txt > audit/vendor_dlkm-vermagic.txt
+            echo "vendor_dlkm modules: $(wc -l < audit/vendor_dlkm-modules.txt)" | tee -a audit/module-vermagic-summary.txt
+          else
+            echo "vendor_dlkm.img: not present" | tee -a audit/module-vermagic-summary.txt
+          fi
+          RD="$(find audit/unpacked-vendor_kernel_boot -maxdepth 1 -type f -name 'vendor_ramdisk*' 2>/dev/null | sort | head -n1)"
+          if [ -n "$RD" ]; then
+            mkdir -p "$RUNNER_TEMP/vkb"
+            ( cd "$RUNNER_TEMP/vkb" && { lz4 -dc "$OLDPWD/$RD" 2>/dev/null || gzip -dc "$OLDPWD/$RD" 2>/dev/null || cat "$OLDPWD/$RD"; } | sudo cpio -idm --quiet --no-absolute-filenames 2>/dev/null )
+            sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/vkb" || true
+            find "$RUNNER_TEMP/vkb" -name '*.ko' | sort > audit/vkb-modules.txt
+            while IFS= read -r m; do
+              printf '%s %s\n' "$(basename "$m")" "$(modinfo -F vermagic "$m" 2>/dev/null)"
+            done < audit/vkb-modules.txt > audit/vkb-vermagic.txt
+            echo "vendor_kernel_boot ramdisk modules: $(wc -l < audit/vkb-modules.txt)" | tee -a audit/module-vermagic-summary.txt
+          else
+            echo "vendor_kernel_boot ramdisk: not found" | tee -a audit/module-vermagic-summary.txt
+          fi
+          exit 0
+      - name: Compare with the source this repo builds
+        run: |
+          set -uo pipefail
+          K=NO
+          M=NO
+          grep -q "$WANT_KERNEL_HASH" audit/kernel-release-candidates.txt audit/linux-version-line.txt 2>/dev/null && K=YES
+          if cat audit/vendor_dlkm-vermagic.txt audit/vkb-vermagic.txt 2>/dev/null | grep -q "$WANT_MODULE_HASH"; then M=YES; fi
+          {
+            echo "build=${{ matrix.build }}"
+            echo "kernel_matches_776d0a76f6aa=$K"
+            echo "modules_match_6e771b230c52=$M"
+            echo "kernel_release_candidates:"; cat audit/kernel-release-candidates.txt 2>/dev/null
+            echo "vermagic_variants:"
+            cat audit/vendor_dlkm-vermagic.txt audit/vkb-vermagic.txt 2>/dev/null | awk '{ $1=""; print }' | sort | uniq -c | sort -rn | head -n 10
+          } | tee audit/VERDICT.txt
+          {
+            echo "## ${{ matrix.build }}"
+            echo '```'
+            cat audit/VERDICT.txt
+            echo '```'
+            echo "Stock-image audit only. Nothing was flashed."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-android13-audit-${{ matrix.build }}
+          path: |
+            audit/**
+            !audit/stock-images/system_dlkm.img
+          if-no-files-found: ignore
+          retention-days: 30
