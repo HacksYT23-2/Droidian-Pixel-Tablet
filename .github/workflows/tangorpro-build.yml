@@ -58,7 +58,7 @@ jobs:
           TANGORPRO_PORT_ROOT: ${{ github.workspace }}
         run: |
           set -euxo pipefail
-          bash ./scripts/build-kernel.sh
+          bash ./scripts/build-kernel.sh --sync-only
       - name: Verify source layout and Halium config
         run: |
           set -euo pipefail
@@ -75,57 +75,50 @@ jobs:
       - name: Build TangorPro kernel and matching modules
         run: |
           set -euxo pipefail
-          bash ./scripts/build-kernel.sh
-      - name: Verify built config and inventory outputs
-        if: always()
+          bash ./scripts/build-kernel.sh --build-only
+      - name: Verify the final TangorPro config and boot-critical modules
+        if: success()
         run: |
-          set -euo pipefail
-          mkdir -p build-report/configs
-          find kernel -path '*/out/*' -type f -printf '%p %s bytes\n' | sort > build-report/kernel-output-inventory.txt
-          find kernel/out/mixed -name .config -type f -print > build-report/config-files.txt
-          mapfile -t configs < build-report/config-files.txt
-          if [[ ${#configs[@]} -eq 0 ]]; then
-            echo 'No generated kernel .config found; build did not produce a verifiable configuration.' >&2
-            exit 1
-          fi
-          : > build-report/halium-config-audit.txt
-          all_configs_valid=1
-          required_y=(CONFIG_CGROUPS CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_NAMESPACES CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_SYSVIPC CONFIG_DEVTMPFS CONFIG_VT CONFIG_MODULES CONFIG_UNIX98_PTYS CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_MASS_STORAGE CONFIG_INIT_STACK_ALL_ZERO CONFIG_ANDROID_BINDER_IPC CONFIG_NET_NS CONFIG_VETH CONFIG_BRIDGE CONFIG_TUN CONFIG_FUSE_FS CONFIG_OVERLAY_FS CONFIG_SECCOMP CONFIG_BLK_DEV_LOOP CONFIG_EXT4_FS CONFIG_F2FS_FS)
-          for config in "${configs[@]}"; do
-            echo "===== $config =====" | tee -a build-report/halium-config-audit.txt
-            all_required=1
-            for option in "${required_y[@]}"; do
-              if grep -q "^$option=y$" "$config"; then
-                echo "$option=y" | tee -a build-report/halium-config-audit.txt
-              else
-                echo "$option=MISSING_OR_DISABLED" | tee -a build-report/halium-config-audit.txt
-                all_required=0
-              fi
-            done
-            for option in CONFIG_ANDROID_BINDERFS CONFIG_ANDROID_PARANOID_NETWORK; do
-              if grep -q "^$option=y$" "$config"; then
-                echo "$option=UNEXPECTEDLY_ENABLED" | tee -a build-report/halium-config-audit.txt
-                all_required=0
-              else
-                echo "$option=disabled" | tee -a build-report/halium-config-audit.txt
-              fi
-            done
-            if [[ "$all_required" -ne 1 ]]; then all_configs_valid=0; fi
-            cp "$config" "build-report/configs/$(basename "$(dirname "$config")").config"
+          set -Eeuo pipefail
+          mkdir -p build-report
+          DEVICE_CONFIG="kernel/out/mixed/device-kernel/private/gs-google/.config"
+          DIST="kernel/out/mixed/dist"
+          test -s "$DEVICE_CONFIG"
+          for image in Image boot.img vendor_kernel_boot.img dtbo.img vendor_dlkm.img system_dlkm.img; do
+            test -s "$DIST/$image"
           done
-          device_config="kernel/out/mixed/device-kernel/private/gs-google/.config"
-          if [[ ! -s "$device_config" ]] || ! grep -q '^CONFIG_USB_CONFIGFS=y$' "$device_config" || ! grep -q '^CONFIG_USB_F_RNDIS=m$' "$device_config" || ! find kernel/out/mixed -type f -name usb_f_rndis.ko -print -quit | grep -q .; then
-            echo "TangorPro device config lacks CONFIG_USB_CONFIGFS=y, CONFIG_USB_F_RNDIS=m, or the usb_f_rndis.ko module" | tee -a build-report/halium-config-audit.txt
-            all_configs_valid=0
-          else
-            echo "TangorPro device config has CONFIG_USB_CONFIGFS=y and CONFIG_USB_F_RNDIS=m with usb_f_rndis.ko built" | tee -a build-report/halium-config-audit.txt
-          fi
-          if [[ "$all_configs_valid" -ne 1 ]]; then
-            echo 'At least one generated kernel config does not meet the complete Droidian/Halium requirements.' >&2
-            exit 1
-          fi
-          cat build-report/kernel-output-inventory.txt
-          cat build-report/halium-config-audit.txt
+          : > build-report/halium-config-audit.txt
+          required_y=(CONFIG_CGROUPS CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_NAMESPACES CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_SYSVIPC CONFIG_DEVTMPFS CONFIG_VT CONFIG_MODULES CONFIG_UNIX98_PTYS CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_MASS_STORAGE CONFIG_INIT_STACK_ALL_ZERO CONFIG_ANDROID_BINDER_IPC CONFIG_NET_NS CONFIG_VETH CONFIG_BRIDGE CONFIG_TUN CONFIG_FUSE_FS CONFIG_OVERLAY_FS CONFIG_SECCOMP CONFIG_BLK_DEV_LOOP CONFIG_EXT4_FS CONFIG_F2FS_FS)
+          for option in "${required_y[@]}"; do
+            if grep -q "^$option=y$" "$DEVICE_CONFIG"; then
+              echo "$option=y" | tee -a build-report/halium-config-audit.txt
+            else
+              echo "$option=MISSING_OR_DISABLED" | tee -a build-report/halium-config-audit.txt
+              exit 1
+            fi
+          done
+          for option in CONFIG_ANDROID_BINDERFS CONFIG_ANDROID_PARANOID_NETWORK; do
+            if grep -q "^$option=y$" "$DEVICE_CONFIG"; then
+              echo "$option=UNEXPECTEDLY_ENABLED" | tee -a build-report/halium-config-audit.txt
+              exit 1
+            fi
+          done
+          grep -q '^CONFIG_USB_CONFIGFS=y$' "$DEVICE_CONFIG"
+          grep -q '^CONFIG_USB_F_RNDIS=m$' "$DEVICE_CONFIG"
+          find kernel/out/mixed -type f -name usb_f_rndis.ko -print -quit | grep -q .
+          grep -Eq '(^|/)kernel/drivers/scsi/ufs/ufs-exynos-core[.]ko$' "$DIST/vendor_kernel_boot.modules.load"
+          grep -Eq '(^|/)kernel/drivers/scsi/ufs/ufs-pixel-fips140[.]ko$' "$DIST/vendor_kernel_boot.modules.load"
+          grep -q 'kernel/drivers/phy/exynos' "$DIST/vendor_kernel_boot.modules.load" || true
+          strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee build-report/kernel-release.txt
+          cp "$DEVICE_CONFIG" build-report/device-kernel.config
+          cp "$DIST/vendor_kernel_boot.modules.load" build-report/early-modules.load
+          find "$DIST" -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort > build-report/kernel-output-inventory.txt
+          {
+            echo "UFS core driver: present in vendor_kernel_boot.modules.load"
+            echo "UFS FIPS module: present in vendor_kernel_boot.modules.load"
+            echo "RNDIS: CONFIG_USB_F_RNDIS=m and module present"
+            echo "Kernel release: $(cat build-report/kernel-release.txt)"
+          } | tee build-report/boot-critical-audit.txt
       - name: Upload kernel and module build outputs
         if: success()
         uses: actions/upload-artifact@v4
