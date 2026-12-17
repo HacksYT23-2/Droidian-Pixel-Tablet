@@ -148,7 +148,7 @@ jobs:
           test -s "$BOOTCONFIG"
           test -s "$EARLY_RAMDISK"
           file "$EARLY_RAMDISK" | tee reports/early-vendor-ramdisk-file-type.txt
-          KERNEL_RELEASE="$(strings -a "$DIST/Image" | sed -n 's/^Linux version \([^ ]*\).*/\1/p' | head -n1)"
+          KERNEL_RELEASE="$(strings -a "$DIST/Image" | grep -m1 '^Linux version [0-9]' | sed -n 's/^Linux version \\([^ ]*\\).*/\\1/p')"
           test -n "$KERNEL_RELEASE"
           bash scripts/prepare-halium-initramfs.sh \
             initramfs-artifact/halium-initramfs.img \
