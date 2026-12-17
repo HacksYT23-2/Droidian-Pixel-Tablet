@@ -1,0 +1,102 @@
+name: Build fastboot userdata image from Droidian rootfs
+
+# Draft. Turns the generic Droidian Phosh rootfs ZIP into a sparse ext4 image
+# that holds rootfs.img at its top level, so it can be flashed to userdata from
+# fastboot instead of sideloading a recovery ZIP. The recovery installer's
+# setup.sh is saved next to the result so every step it performs (resize,
+# android-rootfs symlink) can be compared with this workflow. Nothing here
+# flashes a device.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rootfs_run_id:
+        description: "rootfs-build run ID that produced the rootfs artifact"
+        required: true
+        default: "49768538151"
+      rootfs_size_gib:
+        description: "Size the inner rootfs.img is grown to (GiB), as setup.sh does"
+        required: true
+        default: "8"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  userdata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euxo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          df -h /
+      - name: Install tools
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs android-sdk-libsparse-utils unzip
+      - name: Download rootfs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-halium13-generic-phosh-rootfs-api33
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.rootfs_run_id }}
+          path: rootfs-artifact
+      - name: Verify checksum and extract rootfs.img and setup.sh
+        run: |
+          set -euo pipefail
+          mkdir -p work report
+          ZIP="$(find rootfs-artifact -type f -name 'droidian-*.zip' -print -quit)"
+          test -n "$ZIP"
+          if [ -f "$(dirname "$ZIP")/SHA256SUMS" ]; then
+            (cd "$(dirname "$ZIP")" && sha256sum -c SHA256SUMS) | tee report/rootfs-checksum.txt
+          fi
+          unzip -tq "$ZIP"
+          unzip -p "$ZIP" data/rootfs.img > work/rootfs.img
+          unzip -p "$ZIP" setup.sh > report/recovery-setup.sh || true
+          unzip -Z1 "$ZIP" > report/rootfs-zip-file-list.txt
+          sha256sum work/rootfs.img | tee report/inner-rootfs-sha256.txt
+          e2fsck -fn work/rootfs.img
+      - name: Grow inner rootfs.img
+        env:
+          SIZE_GIB: ${{ inputs.rootfs_size_gib }}
+        run: |
+          set -euxo pipefail
+          truncate -s "${SIZE_GIB}G" work/rootfs.img
+          e2fsck -fy work/rootfs.img || test $? -le 1
+          resize2fs work/rootfs.img
+          e2fsck -fn work/rootfs.img
+      - name: Build sparse userdata image
+        env:
+          SIZE_GIB: ${{ inputs.rootfs_size_gib }}
+        run: |
+          set -euxo pipefail
+          mkdir -p staging out
+          mv work/rootfs.img staging/rootfs.img
+          # Leave headroom for ext4 metadata and journal.
+          TOTAL_MIB=$(( SIZE_GIB * 1024 + 1024 ))
+          truncate -s "${TOTAL_MIB}M" work/userdata.raw
+          mke2fs -t ext4 -L userdata -d staging work/userdata.raw
+          e2fsck -fn work/userdata.raw
+          img2simg work/userdata.raw out/userdata.sparse.img
+          ls -l out
+          (cd out && sha256sum userdata.sparse.img > SHA256SUMS)
+      - name: Verify the image round-trips
+        run: |
+          set -euxo pipefail
+          simg2img out/userdata.sparse.img work/check.raw
+          e2fsck -fn work/check.raw
+          debugfs -R 'stat /rootfs.img' work/check.raw | head -n 5 | tee report/userdata-contents.txt
+      - name: Upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-userdata-sparse-${{ github.run_id }}
+          path: |
+            out/**
+            report/**
+          if-no-files-found: error
+          retention-days: 14
