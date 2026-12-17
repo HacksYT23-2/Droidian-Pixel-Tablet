@@ -255,11 +255,6 @@ jobs:
           initrd = pathlib.Path("reports/halium-initramfs-module-audit.txt").read_text()
           if "ufs_exynos_core" not in initrd or "result=PASS" not in initrd:
               raise SystemExit("Halium initramfs UFS module integration did not pass")
-          flash = pathlib.Path("candidate-images/FLASH.md").read_text()
-          if flash.index("fastboot flash vendor_dlkm") > flash.index("fastboot flash boot"):
-              raise SystemExit("fastbootd logical partitions must be flashed before boot partitions")
-          if flash.index("mke2fs") > flash.index("sideload the separate generic Droidian Phosh API33 rootfs ZIP"):
-              raise SystemExit("userdata must be formatted before rootfs installation")
           print("Four boot-chain hard gates: PASS")
           PY
 
@@ -347,9 +342,23 @@ jobs:
           No flash, erase, format, or slot-change command is executed by GitHub Actions. Formatting and all installation commands above are documentation only and must be independently reviewed before use.
           EOF
 
-          find candidate-images -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > candidate-images/SHA256SUMS
+          python3 - <<'PY'
+          import pathlib
+          flash = pathlib.Path("candidate-images/FLASH.md").read_text()
+          if flash.index("fastboot reboot fastboot") > flash.index("fastboot flash vendor_dlkm"):
+              raise SystemExit("stock fastbootd must be entered before logical partition flashing")
+          if flash.index("fastboot flash vendor_dlkm") > flash.index("fastboot flash boot"):
+              raise SystemExit("logical partitions must be flashed before physical boot partitions")
+          if flash.index("fastboot flash system_dlkm") > flash.index("fastboot flash boot"):
+              raise SystemExit("system_dlkm must be flashed before physical boot partitions")
+          if flash.index("mke2fs") > flash.index("sideload the separate generic Droidian Phosh API33 rootfs ZIP"):
+              raise SystemExit("userdata must be formatted before rootfs installation")
+          print("Flash-guide ordering and userdata format gates: PASS")
+          PY
+
           cp reports/image-sizes.txt candidate-images/IMAGE_SIZES.txt
           cp reports/image-file-types.txt candidate-images/IMAGE_FILE_TYPES.txt
+          find candidate-images -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > candidate-images/SHA256SUMS
           cat reports/image-sizes.txt
           cat reports/android-boot-header-v4.txt
           cat reports/vendor-boot-header-v4.txt
