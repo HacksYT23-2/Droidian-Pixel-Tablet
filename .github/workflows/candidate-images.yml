@@ -243,15 +243,24 @@ jobs:
 
           python3 - <<'PY'
           import pathlib, re
-          header = pathlib.Path("reports/header-vendor_boot.img.txt").read_text()
-          m = re.search(r"(?m)^vendor command line args:\s*(.*)$", header)
-          if not m or not m.group(1).strip():
+          boot_header = pathlib.Path("reports/header-boot.img.txt").read_text()
+          vendor_header = pathlib.Path("reports/header-vendor_boot.img.txt").read_text()
+          boot_match = re.search(r"(?m)^cmdline:\s*(.*)$", boot_header)
+          vendor_match = re.search(r"(?m)^vendor command line args:\s*(.*)$", vendor_header)
+          if not boot_match or not boot_match.group(1).strip():
+              raise SystemExit("candidate boot.img command line is empty")
+          if not vendor_match or not vendor_match.group(1).strip():
               raise SystemExit("candidate vendor_boot command line is empty")
-          combined = pathlib.Path("reports/android13-combined-cmdline.txt").read_text()
+          combined = f"{boot_match.group(1)} {vendor_match.group(1)}"
           if "bootconfig" not in combined.split():
-              raise SystemExit("bootconfig handoff is missing from the Android 13 command line")
+              raise SystemExit("bootconfig handoff is missing from the final combined command line")
           if not re.search(r"(^|\s)(console|earlycon)=", combined):
-              raise SystemExit("console/earlycon setting is missing")
+              raise SystemExit("console/earlycon setting is missing from the final combined command line")
+          if "droidian.lvm.disable" not in boot_match.group(1).split():
+              raise SystemExit("Droidian initramfs command-line flag is missing")
+          final_bootconfig = pathlib.Path("reports/unpack-vendor_boot.img/bootconfig")
+          if not final_bootconfig.is_file() or not final_bootconfig.stat().st_size:
+              raise SystemExit("candidate vendor_boot has no bootconfig payload")
           initrd = pathlib.Path("reports/halium-initramfs-module-audit.txt").read_text()
           if "ufs_exynos_core" not in initrd or "result=PASS" not in initrd:
               raise SystemExit("Halium initramfs UFS module integration did not pass")
@@ -351,6 +360,10 @@ jobs:
               raise SystemExit("logical partitions must be flashed before physical boot partitions")
           if flash.index("fastboot flash system_dlkm") > flash.index("fastboot flash boot"):
               raise SystemExit("system_dlkm must be flashed before physical boot partitions")
+          if flash.index("fastboot reboot fastboot") > flash.index("fastboot flash vendor_dlkm"):
+              raise SystemExit("fastbootd must be active before logical partition writes")
+          if flash.index("fastboot flash vendor_dlkm") > flash.index("fastboot flash boot"):
+              raise SystemExit("logical partitions must precede physical boot partitions")
           if flash.index("mke2fs") > flash.index("sideload the separate generic Droidian Phosh API33 rootfs ZIP"):
               raise SystemExit("userdata must be formatted before rootfs installation")
           print("Flash-guide ordering and userdata format gates: PASS")
