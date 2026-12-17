@@ -1,0 +1,97 @@
+name: Build everything (kernel, initramfs, rootfs, userdata image)
+
+# One button. Dispatches the existing build workflows, waits for them, then
+# builds the fastboot userdata image from the fresh rootfs run. It builds and
+# uploads artifacts only. It never flashes a device and it does not prove that
+# the result boots.
+#
+# Needs these files on the main branch:
+#   tangorpro-build.yml, rootfs-build.yml, halium-initramfs-build.yml,
+#   rootfs-fastboot-userdata.yml
+
+on:
+  workflow_dispatch:
+    inputs:
+      rootfs_size_gib:
+        description: "Size the inner rootfs.img is grown to (GiB)"
+        required: true
+        default: "8"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: tangorpro-build-all
+  cancel-in-progress: false
+
+jobs:
+  orchestrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      ROOTFS_SIZE_GIB: ${{ inputs.rootfs_size_gib }}
+    steps:
+      - name: Dispatch, wait, then build the userdata image
+        run: |
+          set -Eeuo pipefail
+
+          dispatch() {
+            # Prints the new run ID on stdout.
+            local wf="$1"; shift
+            local start id=""
+            start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            gh workflow run "$wf" --ref "$REF" "$@" >&2
+            for _ in $(seq 1 36); do
+              sleep 5
+              id="$(gh run list --workflow "$wf" --event workflow_dispatch \
+                    --branch "$REF" --limit 10 --json databaseId,createdAt \
+                    --jq "[.[] | select(.createdAt >= \"$start\")] | sort_by(.createdAt) | last | .databaseId // empty")"
+              [ -n "$id" ] && break
+            done
+            [ -n "$id" ] || { echo "No run appeared for $wf" >&2; return 1; }
+            echo "$id"
+          }
+
+          KERNEL_ID="$(dispatch tangorpro-build.yml)"
+          ROOTFS_ID="$(dispatch rootfs-build.yml)"
+          INITRAMFS_ID="$(dispatch halium-initramfs-build.yml)"
+          {
+            echo "## Build runs"
+            echo "- Kernel and modules: https://github.com/$GH_REPO/actions/runs/$KERNEL_ID"
+            echo "- Rootfs: https://github.com/$GH_REPO/actions/runs/$ROOTFS_ID"
+            echo "- Halium initramfs: https://github.com/$GH_REPO/actions/runs/$INITRAMFS_ID"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          declare -A pids=()
+          for pair in "kernel:$KERNEL_ID" "rootfs:$ROOTFS_ID" "initramfs:$INITRAMFS_ID"; do
+            name="${pair%%:*}"; id="${pair##*:}"
+            ( gh run watch "$id" --exit-status --interval 60 >"watch-$name.log" 2>&1 ) &
+            pids[$name]=$!
+          done
+
+          failed=0
+          for name in kernel rootfs initramfs; do
+            if wait "${pids[$name]}"; then
+              echo "- $name: success" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $name: FAILED (see its run page)" | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done
+          [ "$failed" -eq 0 ] || exit 1
+
+          USERDATA_ID="$(dispatch rootfs-fastboot-userdata.yml \
+            -f rootfs_run_id="$ROOTFS_ID" -f rootfs_size_gib="$ROOTFS_SIZE_GIB")"
+          echo "- Userdata image: https://github.com/$GH_REPO/actions/runs/$USERDATA_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run watch "$USERDATA_ID" --exit-status --interval 30
+
+          {
+            echo
+            echo "## Done"
+            echo "Artifacts are on the run pages above. Nothing has been flashed and nothing here proves the tablet boots."
+            echo "Note: candidate-images.yml still reads fixed run IDs for the factory audit, initramfs, rootfs and adaptation artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
