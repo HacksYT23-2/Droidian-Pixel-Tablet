@@ -159,7 +159,7 @@ jobs:
             2>&1 | tee reports/halium-initramfs-module-audit.txt
           gzip -t reports/halium-initramfs-with-early-modules.img
           grep -q '^result=PASS$' reports/halium-initramfs-module-audit.txt
-          grep -q 'ufs_exynos_core' reports/halium-initramfs-module-audit.txt
+          grep -q 'ufs-exynos-core.ko' reports/halium-initramfs-module-audit.txt
           cp "$BOOTCONFIG" reports/android13-vendor-bootconfig
           sha256sum reports/android13-vendor-bootconfig > reports/android13-vendor-bootconfig.sha256
 
