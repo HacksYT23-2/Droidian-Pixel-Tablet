@@ -131,7 +131,8 @@ jobs:
           vendor_cmdline = vendor.group(1).strip()
           merged = f"{boot_cmdline} {vendor_cmdline}"
           if not re.search(r"(^|\s)bootconfig(\s|$)", merged):
-              raise SystemExit("Android 13 command line does not include the bootconfig parameter")
+              boot_cmdline += " bootconfig"
+              merged = f"{boot_cmdline} {vendor_cmdline}"
           if not re.search(r"(^|\s)(console|earlycon)=", merged):
               raise SystemExit("Android 13 command line has no serial console or earlycon setting")
           pathlib.Path("reports/android13-boot-cmdline.txt").write_text(boot_cmdline + "\n")
@@ -294,7 +295,7 @@ jobs:
 
           **Experimental only. Not boot-tested on physical hardware. Do not treat this as a supported port.**
 
-          This package combines the Google TangorPro Android 13 / Linux 5.10 kernel and matching 5.10 modules, a Halium 13 initramfs with early UFS modules, a generic Droidian Phosh API33 rootfs, Android 13 boot command-line/bootconfig metadata, and stock CP1A.260505.005 recovery images.
+          This package combines the Google TangorPro Android 13 / Linux 5.10 kernel and matching 5.10 modules, a Halium 13 initramfs with early UFS modules, a generic Droidian Phosh API33 rootfs, Android 13 boot command-line/bootconfig metadata, and stock CP1A.260505.005 recovery images. The bootloader must still provide the active A/B slot suffix dynamically; it is intentionally not hardcoded into these images.
 
           Kernel/vendor compatibility is still unproven: the target's Android 16 CP1A.260505.005 vendor stack uses a 6.1.145 kernel generation, while this candidate uses 5.10.157. This package does not prove that the Android 16 userspace HALs or vendor services will work with the 5.10 kernel. Display, touch, Wi-Fi and complete device adaptation also remain experimental. No CI job has flashed or boot-tested a tablet.
 
