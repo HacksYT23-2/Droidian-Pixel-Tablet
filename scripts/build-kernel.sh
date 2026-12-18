@@ -3,7 +3,9 @@ set -Eeuo pipefail
 
 PORT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_TREE="${TANGORPRO_KERNEL_DIR:-$PORT_ROOT/kernel}"
-KERNEL_BRANCH="${TANGORPRO_KERNEL_BRANCH:-android-gs-tangorpro-5.10-android13-qpr3}"
+# TangorPro's current Android 16 kernel line. Override explicitly only for
+# historical branches; do not silently default new builds to Android 13/5.10.
+KERNEL_BRANCH="${TANGORPRO_KERNEL_BRANCH:-android-gs-tangorpro-6.1-android16}"
 ACTION="${1:---build-only}"
 
 case "$ACTION" in
@@ -38,6 +40,12 @@ sync_sources() {
     --no-clone-bundle \
     --no-tags \
     --force-sync
+  repo manifest -r > "$PORT_ROOT/build-kernel-manifest-pinned.xml"
+  grep -q "$KERNEL_BRANCH" "$PORT_ROOT/build-kernel-manifest-pinned.xml" || {
+    echo "ERROR: pinned manifest does not contain expected branch $KERNEL_BRANCH" >&2
+    exit 4
+  }
+  echo "Pinned manifest saved: $PORT_ROOT/build-kernel-manifest-pinned.xml"
 }
 
 if [[ "$ACTION" == "--sync-only" || "$ACTION" == "--sync-and-build" ]]; then
