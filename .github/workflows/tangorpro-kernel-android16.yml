@@ -1,0 +1,179 @@
+name: TangorPro Android 16 6.1 kernel build
+
+on:
+  workflow_dispatch:
+    inputs:
+      stock_build:
+        description: "Exact Android build from Settings > About tablet (for stock compatibility audit)"
+        required: false
+        type: string
+      factory_zip_url:
+        description: "Official CP1A factory ZIP URL (optional; needed for stock module comparison)"
+        required: false
+        type: string
+      factory_zip_sha256:
+        description: "Factory ZIP SHA256 (required if URL supplied)"
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+      - step1/kernel-android16
+    paths:
+      - ".github/workflows/tangorpro-kernel-android16.yml"
+      - "scripts/build-kernel.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tangorpro-kernel-android16
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    name: Build TangorPro Android 16 6.1 kernel and modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout port
+        uses: actions/checkout@v4
+
+      - name: Install kernel build dependencies
+        run: |
+          set -euxo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git curl python3 python3-pip python3-venv bc bison flex build-essential libssl-dev libelf-dev libncurses-dev dwarves rsync unzip zip lz4 cpio device-tree-compiler kmod file
+          df -h
+
+      - name: Install repo launcher
+        run: |
+          set -euxo pipefail
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Sync Google TangorPro Android 16 6.1 sources
+        env:
+          TANGORPRO_KERNEL_DIR: ${{ github.workspace }}/kernel
+          TANGORPRO_KERNEL_BRANCH: android-gs-tangorpro-6.1-android16
+          BUILD_AOSP_KERNEL: "1"
+          TANGORPRO_PORT_ROOT: ${{ github.workspace }}
+        run: |
+          set -euxo pipefail
+          bash ./scripts/build-kernel.sh --sync-only
+          test -x kernel/private/devices/google/tangorpro/build_tangorpro.sh
+          test -s kernel/private/devices/google/tangorpro/BUILD.bazel
+          echo "Synced branch: android-gs-tangorpro-6.1-android16" | tee build-kernel-source.txt
+          repo -C kernel manifest -r > build-kernel-manifest-pinned.xml
+          grep -q 'android-gs-tangorpro-6.1-android16' build-kernel-manifest-pinned.xml
+
+      - name: Patch Kleaf prebuilt artifact URL (FIPS 140 and GKI 404)
+        run: |
+          set -Eeuo pipefail
+          OLD='https://androidbuildinternal.googleapis.com/android/internal/build/v3/builds/{build_number}/{target}/attempts/latest/artifacts/{filename}/url?redirect=true'
+          NEW='https://ci.android.com/builds/submitted/{build_number}/{target}/latest/raw/{filename}'
+          mapfile -t MATCHES < <(grep -rlF --include='*.bzl' "$OLD" kernel || true)
+          if [[ ${#MATCHES[@]} -eq 1 ]]; then
+            FILE="${MATCHES[0]}"
+            python3 - "$FILE" "$OLD" "$NEW" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+old, new = sys.argv[2], sys.argv[3]
+data = path.read_text()
+count = data.count(old)
+if count != 1:
+    raise SystemExit(f"Expected exactly one old artifact URL in {path}, found {count}")
+path.write_text(data.replace(old, new, 1))
+print(f"Patched {path}: old Android Build API endpoint -> public ci.android.com endpoint")
+PY
+          elif [[ ${#MATCHES[@]} -eq 0 ]] && grep -rlF --include='*.bzl' "$NEW" kernel >/dev/null; then
+            echo "Kleaf already uses the public CI artifact endpoint."
+          else
+            echo "FAIL: expected one old URL or an already-patched public URL; found ${#MATCHES[@]} old matches." >&2
+            grep -RIn --include='*.bzl' -E 'androidbuildinternal.googleapis.com|ci.android.com/builds/submitted' kernel || true
+            exit 1
+          fi
+          grep -RInF --include='*.bzl' "$NEW" kernel | tee fips-url-patch-audit.txt
+
+      - name: Build Android 16 6.1 kernel and modules
+        env:
+          TANGORPRO_KERNEL_DIR: ${{ github.workspace }}/kernel
+          TANGORPRO_KERNEL_BRANCH: android-gs-tangorpro-6.1-android16
+          BUILD_AOSP_KERNEL: "1"
+          TANGORPRO_PORT_ROOT: ${{ github.workspace }}
+          SKIP_MRPROPER: "0"
+          FAST_BUILD: "1"
+          REPO_JOBS: "4"
+        run: |
+          set -Eeuo pipefail
+          bash ./scripts/build-kernel.sh --build-only 2>&1 | tee kernel-build.log
+
+      - name: Inventory build outputs, release string and module vermagics
+        if: success()
+        run: |
+          set -Eeuo pipefail
+          mkdir -p build-report
+          mapfile -t IMAGES < <(find kernel/out -type f -path '*/dist/Image' -print)
+          if [[ ${#IMAGES[@]} -ne 1 ]]; then
+            echo "Expected exactly one dist/Image; found ${#IMAGES[@]}" >&2
+            find kernel/out -type f -path '*/dist/*' -printf '%p %s bytes\n' | sort | tee build-report/dist-candidates.txt
+            exit 1
+          fi
+          DIST="$(dirname "${IMAGES[0]}")"
+          echo "DIST=$DIST" | tee build-report/dist-location.txt
+          find "$DIST" -maxdepth 1 -type f -printf '%f %s bytes\n' | sort | tee build-report/dist-inventory.txt
+          strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee build-report/kernel-release.txt
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          if [[ ! -s build-report/modules.list ]]; then
+            echo "No loose .ko files found under kernel/out; inspect dist-inventory for module archives." | tee build-report/module-vermagic.txt
+          else
+            while IFS= read -r module; do
+              printf '%s\t%s\n' "$module" "$(modinfo -F vermagic "$module" 2>&1)" 
+            done < build-report/modules.list | tee build-report/module-vermagic.txt
+          fi
+          find "$DIST" -type f -print0 | sort -z | xargs -0 sha256sum > build-report/SHA256SUMS
+          echo "Status: BUILT. Stock CP1A 6.1.145 comparison is pending exact factory build/module baseline." | tee build-report/status.txt
+
+      - name: Upload kernel build artifact and evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-android16-6.1-kernel-built-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-source.txt
+            build-kernel-manifest-pinned.xml
+            fips-url-patch-audit.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-android16-6.1-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-source.txt
+            build-kernel-manifest-pinned.xml
+            fips-url-patch-audit.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Report scope
+        if: always()
+        run: |
+          {
+            echo "## TangorPro Android 16 / 6.1 kernel build"
+            echo "- Source: android-gs-tangorpro-6.1-android16"
+            echo "- FIPS/GKI download endpoint patch is applied and audited in CI."
+            echo "- Artifacts are labelled built, not stock-compatible or boot-tested."
+            echo "- Stock CP1A 6.1.145 kernel/module vermagic comparison is pending exact factory build."
+            echo "- No device was flashed."
+          } >> "$GITHUB_STEP_SUMMARY"
