@@ -282,6 +282,16 @@ jobs:
             printf '%s\t%s\n' "$required" "${#matches[@]}" >> factory-audit/stock-module-modversions/index.tsv
           done
 
+      - name: Generate text-only CP1A hardware reference and source hashes
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/audit-tangorpro-stock-reference.py \
+            --audit-root factory-audit \
+            --out-dir factory-audit/hardware-reference
+          python3 -m json.tool factory-audit/hardware-reference/tangorpro-cp1a-hardware-reference.json > /dev/null
+          cat factory-audit/hardware-reference/README.md
+          cat factory-audit/hardware-reference/tangorpro-cp1a-hardware-reference.json
+
       - name: Summarize verified factory facts
         if: always()
         run: |
@@ -290,6 +300,8 @@ jobs:
             echo '- Factory ZIP SHA-256 was checked against the value published by Google.'
             echo '- CP1A.260505.005 is identified by Google as Android 16.0.0.'
             echo '- This job inspects stock images only; it does not flash or modify a device.'
+            echo '- The text-only hardware reference records VINTF, module-load and sysfs evidence from CP1A.'
+            echo '- The report is stock reference metadata, not evidence of Droidian feature operation.'
             echo '- Keep Android 13 / 5.10 outputs separate from the factory kernel and module generation.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload verified factory audit and required stock components
