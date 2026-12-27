@@ -101,6 +101,19 @@ jobs:
           failures = built_errors + stock_errors
           lines = []
 
+          expected_kmi = "6.1.172-android14-11-"
+
+          def split_vermagic(value):
+              parts = value.split(" ", 1)
+              if len(parts) != 2:
+                  raise ValueError(f"malformed vermagic: {value!r}")
+              return parts[0], parts[1]
+
+          # Linux with CONFIG_MODVERSIONS ignores the first release token
+          # when comparing vermagic and checks imported symbol CRCs instead.
+          # Therefore compare the remaining feature/architecture flags exactly,
+          # validate the KMI release family, and require exact CRC-table equality.
+          # See kernel/module.c same_magic() and the Linux finit_module(2) man page.
           for module in required:
               built = built_vermagic.get(module, set())
               stock = stock_vermagic.get(module, set())
@@ -111,12 +124,25 @@ jobs:
                   failures.append(f"{module}: expected one source-built vermagic, found {sorted(built)!r}")
               if len(stock) != 1:
                   failures.append(f"{module}: expected one stock vermagic, found {sorted(stock)!r}")
-              if len(built) == 1 and len(stock) == 1 and built != stock:
-                  failures.append(f"{module}: full vermagic mismatch")
-              if len(built) == 1 and len(stock) == 1 and built == stock:
-                  lines.append("  full_vermagic=PASS")
+
+              if len(built) == 1 and len(stock) == 1:
+                  built_value = next(iter(built))
+                  stock_value = next(iter(stock))
+                  built_release, built_flags = split_vermagic(built_value)
+                  stock_release, stock_flags = split_vermagic(stock_value)
+                  lines.append(f"  built_release={built_release}")
+                  lines.append(f"  stock_release={stock_release}")
+                  if not built_release.startswith(expected_kmi):
+                      failures.append(f"{module}: built release is outside expected KMI {expected_kmi}: {built_release}")
+                  if not stock_release.startswith(expected_kmi):
+                      failures.append(f"{module}: stock release is outside expected KMI {expected_kmi}: {stock_release}")
+                  if built_flags != stock_flags:
+                      failures.append(f"{module}: vermagic flags differ: built={built_flags!r}, stock={stock_flags!r}")
+                      lines.append("  vermagic_flags=FAIL")
+                  else:
+                      lines.append("  vermagic_flags=PASS")
               else:
-                  lines.append("  full_vermagic=FAIL")
+                  lines.append("  vermagic_flags=NOT_CHECKED")
 
               built_crc = built_crc_root / f"{module}.txt"
               stock_crc = stock_crc_root / f"{module}.txt"
