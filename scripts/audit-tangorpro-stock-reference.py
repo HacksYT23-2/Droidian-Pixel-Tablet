@@ -67,6 +67,39 @@ def vintf_inventory(root: Path) -> list[dict]:
 def matches(value: str, pattern: str) -> list[str]:
     return sorted(set(re.findall(pattern, value, flags=re.MULTILINE)))
 
+def sdk_to_vendor_api_level(sdk_api: int) -> int:
+    # AOSP system/core libvendorsupport/version_props.cpp:
+    # Android SDK API < 35 keeps its numeric vendor API level. SDK 35 maps
+    # to 202404 and subsequent SDK levels advance the YYYYMM vendor API by 100.
+    if sdk_api < 35:
+        return sdk_api
+    return 202404 + (sdk_api - 35) * 100
+
+def derive_vendor_api_level(props: dict[str, str]) -> dict:
+    try:
+        first_api = int(props["ro.product.first_api_level"])
+        board_api = int(props["ro.board.api_level"])
+        frozen = props["ro.board.api_frozen"].lower() == "true"
+    except (KeyError, ValueError) as exc:
+        raise ValueError(f"Cannot derive CP1A vendor API level from vendor build.prop: {exc}") from exc
+
+    first_vendor_api = sdk_to_vendor_api_level(first_api)
+    if frozen:
+        derived = min(board_api, first_vendor_api)
+        method = "min(ro.board.api_level, AVendorSupport_getVendorApiLevelOf(ro.product.first_api_level))"
+    else:
+        derived = first_vendor_api
+        method = "AVendorSupport_getVendorApiLevelOf(ro.product.first_api_level)"
+    return {
+        "ro_product_first_api_level": first_api,
+        "ro_board_api_level": board_api,
+        "ro_board_api_frozen": frozen,
+        "derived_ro_vendor_api_level": derived,
+        "method": method,
+        "matching_droidian_rootfs_api_candidate": derived if derived < 10000 else None,
+        "basis": "AOSP vendor API level calculation; compare with the actual device's runtime ro.vendor.api_level before treating as final",
+    }
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--audit-root", type=Path, default=Path("factory-audit"))
@@ -90,6 +123,12 @@ def main() -> int:
     mismatch = {k: {"expected": v, "actual": props.get(k)} for k, v in expected.items() if props.get(k) != v}
     if mismatch:
         raise ValueError("Vendor partition does not match CP1A reference: " + json.dumps(mismatch, sort_keys=True))
+    vendor_api = derive_vendor_api_level(props)
+    if vendor_api["matching_droidian_rootfs_api_candidate"] != 33:
+        raise ValueError(
+            "The CP1A vendor API calculation no longer supports the configured API 33 rootfs candidate: "
+            + json.dumps(vendor_api, sort_keys=True)
+        )
 
     files = {
         "tangorpro_init": vendor / "init/init/hw/init.tangorpro.rc",
@@ -168,6 +207,7 @@ def main() -> int:
             "build_id": props["ro.vendor.build.id"],
             "android_release": props["ro.vendor.build.version.release"],
             "android_sdk": props["ro.vendor.build.version.sdk"],
+            "vendor_api": vendor_api,
             "kernel_release_candidates": text_file(audit / "kernel-release-candidates.txt", False).splitlines(),
         },
         "vintf": {
@@ -198,6 +238,7 @@ def main() -> int:
             "panel_property_values_found_in_init_boot": panel_values,
         },
         "input_sha256": input_hashes,
+        "vendor_api_compatibility": vendor_api,
         "interpretation": {
             "stock_factory_reference_validated": True,
             "droidian_hardware_status": "Untested",
@@ -216,6 +257,9 @@ def main() -> int:
         "",
         f"- Vendor fingerprint: {props['ro.vendor.build.fingerprint']}",
         f"- Android release/API: {props['ro.vendor.build.version.release']} / {props['ro.vendor.build.version.sdk']}",
+        f"- Derived vendor API level: {vendor_api['derived_ro_vendor_api_level']} (first API {vendor_api['ro_product_first_api_level']}, frozen board API {vendor_api['ro_board_api_level']})",
+        f"- Droidian rootfs API candidate: {vendor_api['matching_droidian_rootfs_api_candidate']} based on the AOSP vendor API calculation; confirm against runtime ro.vendor.api_level before a final compatibility claim.",
+        "- Note: Android 14 QPR3 and later deprecate ro.vndk.version; use the vendor API properties instead of assuming the current Android SDK level equals the vendor interface level.",
         f"- Stock display script dynamically selects the panel using ro.boot.primary_panel_drv: {'yes' if panel_prop_referenced else 'no'}",
         f"- Panel property value found in init_boot extraction: {', '.join(panel_values) if panel_values else 'not resolved by this audit'}",
         "",
