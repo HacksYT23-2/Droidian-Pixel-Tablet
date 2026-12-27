@@ -198,7 +198,13 @@ jobs:
             else
               echo "$required=not-found" >> report/required-stock-modules.txt
             fi
-            mapfile -t matches < <(find "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot" -type f \\( -name "$required" -o -name "$required.xz" -o -name "$required.zst" \\) -print | sort)
+            mapfile -t matches < <(
+              {
+                find "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot" -type f -name "$required" -print
+                find "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot" -type f -name "$required.xz" -print
+                find "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot" -type f -name "$required.zst" -print
+              } | sort
+            )
             if [[ ${#matches[@]} -eq 0 ]]; then
               echo "$required=missing-from-extracted-stock-filesystems" >> report/stock-module-modversions/index.tsv
               continue
@@ -217,7 +223,91 @@ jobs:
                 exit 1
               fi
             done
-            printf '%s\\t%s\\n' "$required" "${#matches[@]}" >> report/stock-module-modversions/index.tsv
+            printf '%s%s%s%s' "$required" 
+          done
+          grep -q '6.1.172-android14-11-' report/system_dlkm-module-vermagic.txt
+
+      - name: Inspect vendor VINTF and device init configuration
+        run: |
+          set -Eeuo pipefail
+          VENDOR=/tmp/tangorpro-cp4a/vendor.img
+          file "$VENDOR" | tee report/vendor-image-type.txt
+          if file "$VENDOR" | grep -qi 'Android sparse image'; then
+            simg2img "$VENDOR" /tmp/tangorpro-cp4a/vendor.raw.img
+            VENDOR=/tmp/tangorpro-cp4a/vendor.raw.img
+          fi
+          mkdir -p /tmp/tangorpro-vendor
+          for source in /etc/vintf/manifest.xml /etc/vintf/compatibility_matrix.xml /etc/init/init.gs201.rc /etc/init/init.gs201.usb.rc /bin/init.display.sh /build.prop; do
+            name="$(echo "$source" | tr '/' '_')"
+            sudo debugfs -R "dump $source /tmp/tangorpro-vendor/$name" "$VENDOR" >/dev/null 2>&1 || true
+          done
+          sudo chown -R "$USER":"$USER" /tmp/tangorpro-vendor
+          find /tmp/tangorpro-vendor -type f -size +0c -print | sort > report/vendor-config-files.txt
+          grep -RInE 'composer3|wifi|bluetooth|camera|audio|power|touch|display|panel|pogo|dock|usb' /tmp/tangorpro-vendor > report/vendor-hardware-references.txt || true
+          test -s report/vendor-config-files.txt
+
+      - name: Summarize baseline and upload text audit only
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A.261205.008.B2 factory audit"
+            echo "- The candidate URL/hash is checked before inspection."
+            echo "- The kernel must identify as 6.1.172-android14-11."
+            echo "- Stock partition binaries and proprietary module blobs remain only on the temporary runner; the artifact contains audit reports only."
+            echo "- This workflow does not flash, erase, format or modify a device."
+          } >> "$GITHUB_STEP_SUMMARY"
+          find report -type f -print0 | sort -z | xargs -0 sha256sum > report/SHA256SUMS
+      - name: Upload factory metadata audit (no stock binaries)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-261205-008-b2-factory-audit
+          path: report/**
+          if-no-files-found: error
+          retention-days: 30
+\\t' "${#matches[@]}" 
+          done
+          grep -q '6.1.172-android14-11-' report/system_dlkm-module-vermagic.txt
+
+      - name: Inspect vendor VINTF and device init configuration
+        run: |
+          set -Eeuo pipefail
+          VENDOR=/tmp/tangorpro-cp4a/vendor.img
+          file "$VENDOR" | tee report/vendor-image-type.txt
+          if file "$VENDOR" | grep -qi 'Android sparse image'; then
+            simg2img "$VENDOR" /tmp/tangorpro-cp4a/vendor.raw.img
+            VENDOR=/tmp/tangorpro-cp4a/vendor.raw.img
+          fi
+          mkdir -p /tmp/tangorpro-vendor
+          for source in /etc/vintf/manifest.xml /etc/vintf/compatibility_matrix.xml /etc/init/init.gs201.rc /etc/init/init.gs201.usb.rc /bin/init.display.sh /build.prop; do
+            name="$(echo "$source" | tr '/' '_')"
+            sudo debugfs -R "dump $source /tmp/tangorpro-vendor/$name" "$VENDOR" >/dev/null 2>&1 || true
+          done
+          sudo chown -R "$USER":"$USER" /tmp/tangorpro-vendor
+          find /tmp/tangorpro-vendor -type f -size +0c -print | sort > report/vendor-config-files.txt
+          grep -RInE 'composer3|wifi|bluetooth|camera|audio|power|touch|display|panel|pogo|dock|usb' /tmp/tangorpro-vendor > report/vendor-hardware-references.txt || true
+          test -s report/vendor-config-files.txt
+
+      - name: Summarize baseline and upload text audit only
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A.261205.008.B2 factory audit"
+            echo "- The candidate URL/hash is checked before inspection."
+            echo "- The kernel must identify as 6.1.172-android14-11."
+            echo "- Stock partition binaries and proprietary module blobs remain only on the temporary runner; the artifact contains audit reports only."
+            echo "- This workflow does not flash, erase, format or modify a device."
+          } >> "$GITHUB_STEP_SUMMARY"
+          find report -type f -print0 | sort -z | xargs -0 sha256sum > report/SHA256SUMS
+      - name: Upload factory metadata audit (no stock binaries)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-261205-008-b2-factory-audit
+          path: report/**
+          if-no-files-found: error
+          retention-days: 30
+\\n' >> report/stock-module-modversions/index.tsv
           done
           grep -q '6.1.172-android14-11-' report/system_dlkm-module-vermagic.txt
 
