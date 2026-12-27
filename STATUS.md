@@ -196,3 +196,24 @@ The following changes are committed on this separate branch. **All new workflows
 ### Workflow execution limitation
 
 A pull request has to put the new `workflow_dispatch` files onto the repository's default branch before GitHub permits manual dispatch of those workflows. The current GitHub tool connection does not provide the workflow-dispatch endpoint. The branch includes a pull-request linter so its workflow YAML and shell scripts can be checked by Actions once the PR is opened. No PR merge, flash, erase, format or slot change has been performed.
+
+
+## Latest workflow hardening (2026-12-27)
+
+The CP4A factory audit, kernel build, and stock ABI comparator were rewritten as complete files after a repository readback exposed malformed text from earlier incremental edits. Their current content has been re-read from GitHub. The kernel workflow now:
+- patches the actual TangorPro Kleaf `defconfig_fragments` filegroup, adding the Halium fragment after the stock TangorPro defconfig;
+- pins the common kernel source to `android14-6.1.172_r00` and checks the resolved commit and Makefile version;
+- builds the Google TangorPro dist target, requires the declared TangorPro `kernel_images` outputs, and validates the final `.config`;
+- records full module vermagic and imported symbol CRC tables for UFS, FIPS, Wi-Fi, touch and Mali modules.
+
+The CP4A factory audit now:
+- verifies the candidate factory ZIP SHA-256 before extraction;
+- checks the Android boot v4 and vendor boot v4 split images, stock kernel release and panel-selection clues in the init_boot ramdisk;
+- inventories modules from vendor_dlkm, system_dlkm and vendor_kernel_boot early ramdisk fragments;
+- captures stock module vermagic and imported symbol CRC tables without uploading Google stock partition or module binaries.
+
+The ABI gate requires both exact full vermagic and exact imported-symbol CRC table matches for the six boot-critical modules. The orchestrator's child-run discovery query was also corrected to use jq arguments instead of fragile shell quote escaping.
+
+**Validation state remains UNRUN:** the GitHub connection can edit the repo and read Actions, but does not expose the workflow-dispatch operation. Previous integration-created push runs terminated immediately with no jobs and no artifacts. The new workflows have not yet compiled, linted or executed. A draft pull request is the next route to trigger the repository's pinned actionlint/Bash syntax workflow.
+
+The kernel workflow is still a source/KMI experiment. It does not create the final bootable Android partition set or the device adaptation package. The final image assembler, AVB/partition-size gate, vendor firmware integration and physical hardware verification remain outstanding. All hardware features remain **Untested**. No flash, erase, format or slot-change command has been run.
