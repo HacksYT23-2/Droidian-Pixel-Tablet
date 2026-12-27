@@ -193,8 +193,703 @@ jobs:
             echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
             exit 1
           fi
+          grep -q 'ufs-exynos-core[.]ko          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v p="$EXPECTED_RELEASE_PREFIX" '$2 !~ ("^" p "([ -]|$)") {print; bad=1} END {exit bad}' build-report/module-vermagic.tsv; then
+            echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
+            exit 1
+          fi
           grep -q 'ufs-exynos-core[.]ko$' build-report/modules.list
           grep -q 'ufs-pixel-fips140[.]ko$' build-report/modules.list
+
+          : > build-report/required-driver-inventory.txt
+          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v p="$EXPECTED_RELEASE_PREFIX" '$2 !~ ("^" p "([ -]|$)") {print; bad=1} END {exit bad}' build-report/module-vermagic.tsv; then
+            echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
+            exit 1
+          fi
+          grep -q 'ufs-exynos-core[.]ko$' build-report/modules.list
+          grep -q 'ufs-pixel-fips140[.]ko$' build-report/modules.list
+
+          : > build-report/required-driver-inventory.txt
+          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v p="$EXPECTED_RELEASE_PREFIX" '$2 !~ ("^" p "([ -]|$)") {print; bad=1} END {exit bad}' build-report/module-vermagic.tsv; then
+            echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
+            exit 1
+          fi
+          grep -q 'ufs-exynos-core[.]ko$' build-report/modules.list
+          grep -q 'ufs-pixel-fips140[.]ko$' build-report/modules.list
+
+          : > build-report/required-driver-inventory.txt
+          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ build-report/modules.list
+          grep -q 'ufs-pixel-fips140[.]ko          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v p="$EXPECTED_RELEASE_PREFIX" '$2 !~ ("^" p "([ -]|$)") {print; bad=1} END {exit bad}' build-report/module-vermagic.tsv; then
+            echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
+            exit 1
+          fi
+          grep -q 'ufs-exynos-core[.]ko$' build-report/modules.list
+          grep -q 'ufs-pixel-fips140[.]ko$' build-report/modules.list
+
+          : > build-report/required-driver-inventory.txt
+          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v p="$EXPECTED_RELEASE_PREFIX" '$2 !~ ("^" p "([ -]|$)") {print; bad=1} END {exit bad}' build-report/module-vermagic.tsv; then
+            echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
+            exit 1
+          fi
+          grep -q 'ufs-exynos-core[.]ko$' build-report/modules.list
+          grep -q 'ufs-pixel-fips140[.]ko$' build-report/modules.list
+
+          : > build-report/required-driver-inventory.txt
+          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v p="$EXPECTED_RELEASE_PREFIX" '$2 !~ ("^" p "([ -]|$)") {print; bad=1} END {exit bad}' build-report/module-vermagic.tsv; then
+            echo "At least one built module has a vermagic outside $EXPECTED_RELEASE_PREFIX" >&2
+            exit 1
+          fi
+          grep -q 'ufs-exynos-core[.]ko$' build-report/modules.list
+          grep -q 'ufs-pixel-fips140[.]ko$' build-report/modules.list
+
+          : > build-report/required-driver-inventory.txt
+          for pattern in \
+            'synadhd[.]ko$' 'nvt_touch[.]ko$' 'goog_touch_interface[.]ko$' \
+            'mali_kbase[.]ko$' 'gs-panel[.]ko$' 'gs-drm-connector[.]ko$' \
+            'snd-soc-cs35l41-(spi|i2c)[.]ko$' 'pogo.*[.]ko$' \
+            'max77759.*[.]ko$' 'bcm4389.*[.]ko$' 'camera.*[.]ko$'; do
+            if grep -E "$pattern" build-report/modules.list; then
+              echo "$pattern=present" >> build-report/required-driver-inventory.txt
+            else
+              echo "$pattern=not-found" >> build-report/required-driver-inventory.txt
+            fi
+          done
+          {
+            echo "expected_release_prefix=$EXPECTED_RELEASE_PREFIX"
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_commit=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "all_module_vermagic_prefix_checks=PASS"
+            echo "ufs_early_driver_checks=PASS"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build claim
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- TangorPro device tree and Google module projects: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel core: $KERNEL_COMMON_TAG"
+            echo "- Expected module KMI release prefix: $EXPECTED_RELEASE_PREFIX"
+            echo "- The job must pass all image, Halium config, UFS and module vermagic gates before upload."
+            echo "- A successful build is still only BUILT/VALIDATED IN CI, not boot-tested on device."
+            echo "- No stock device partition is overwritten or redistributed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+ build-report/modules.list
+
+          # Compare imported symbol CRCs as well as vermagic; matching release
+          # strings alone is not enough to prove module/KMI compatibility.
+          mkdir -p build-report/module-symbol-versions
+          for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+            mapfile -t matches < <(grep -F "/$required" build-report/modules.list | sort -u)
+            if [[ ${#matches[@]} -eq 0 ]]; then
+              echo "Required stock module is missing from source-built output: $required" >&2
+              exit 1
+            fi
+            first=1
+            output="build-report/module-symbol-versions/$required.txt"
+            for module in "${matches[@]}"; do
+              tmp="$RUNNER_TEMP/$required.symbol-crcs"
+              modprobe --dump-modversions "$module" | LC_ALL=C sort -k2,2 > "$tmp"
+              test -s "$tmp"
+              if [[ "$first" -eq 1 ]]; then
+                cp "$tmp" "$output"
+                first=0
+              elif ! cmp -s "$tmp" "$output"; then
+                echo "Conflicting symbol CRC tables among built copies of $required" >&2
+                exit 1
+              fi
+            done
+          done
 
           : > build-report/required-driver-inventory.txt
           for pattern in \
