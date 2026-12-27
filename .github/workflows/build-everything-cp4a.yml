@@ -99,6 +99,29 @@ jobs:
           echo "- Exact stock module ABI gate: https://github.com/$GH_REPO/actions/runs/$VERIFY_ID" | tee -a "$GITHUB_STEP_SUMMARY"
           gh run watch "$VERIFY_ID" --exit-status --interval 30
 
+          # These workflows require an explicit successful rootfs run ID.
+          # Do not push-trigger them with empty inputs or historical artifact IDs.
+          ROOTFS_VALIDATE_ID="$(dispatch validate-rootfs.yml -f "rootfs_run_id=$ROOTFS_ID")"
+          INSTALLER_AUDIT_ID="$(dispatch rootfs-installer-inspect.yml -f "rootfs_run_id=$ROOTFS_ID")"
+          {
+            echo "- Phosh rootfs/GSI validation: https://github.com/$GH_REPO/actions/runs/$ROOTFS_VALIDATE_ID"
+            echo "- Generic recovery installer audit: https://github.com/$GH_REPO/actions/runs/$INSTALLER_AUDIT_ID"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          declare -A validation_pids=()
+          ( gh run watch "$ROOTFS_VALIDATE_ID" --exit-status --interval 30 >watch-rootfs-validation.log 2>&1 ) &
+          validation_pids[rootfs-validation]=$!
+          ( gh run watch "$INSTALLER_AUDIT_ID" --exit-status --interval 30 >watch-installer-audit.log 2>&1 ) &
+          validation_pids[installer-audit]=$!
+          for name in rootfs-validation installer-audit; do
+            if wait "${validation_pids[$name]}"; then
+              echo "- $name: SUCCESS" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $name: FAILED; inspect its linked run and logs." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
+
           USERDATA_ID="$(dispatch rootfs-fastboot-userdata.yml \
             -f "rootfs_run_id=$ROOTFS_ID" -f "rootfs_size_gib=$ROOTFS_SIZE_GIB")"
           echo "- Sparse userdata container: https://github.com/$GH_REPO/actions/runs/$USERDATA_ID" | tee -a "$GITHUB_STEP_SUMMARY"
