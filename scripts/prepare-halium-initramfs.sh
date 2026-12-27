@@ -52,8 +52,6 @@ gzip -dc "$HALIUM_INITRAMFS" | (
   sudo cpio -idm --quiet --no-absolute-filenames
 )
 
-# vendor_kernel_boot ramdisk fragments may be LZ4, gzip, XZ, Zstandard,
-# or an already-decompressed CPIO archive.
 EARLY_TYPE="$(file -b "$EARLY_VENDOR_RAMDISK")"
 case "$EARLY_TYPE" in
   *LZ4*) lz4 -dc "$EARLY_VENDOR_RAMDISK" > "$WORK/early.cpio" ;;
@@ -78,6 +76,8 @@ MODULES_BASE="$EARLY/lib/modules"
   exit 1
 }
 
+# CP1A.260505.005 stores early modules directly in /lib/modules/*.ko;
+# other vendor ramdisks can store them under /lib/modules/<kernel-release>/.
 mapfile -t MODULES_VERSION_DIRS < <(
   find "$MODULES_BASE" -mindepth 1 -maxdepth 1 -type d -print | sort
 )
@@ -88,10 +88,8 @@ if [[ ${#MODULES_VERSION_DIRS[@]} -eq 1 ]]; then
     echo "Cannot extract Android KMI from early module directory: $MODULES_VERSION" >&2
     exit 1
   }
-elif [[ ${#MODULES_VERSION_DIRS[@]} -eq 0 ]] && find "$MODULES_BASE" -maxdepth 1 -type f -name '*.ko*' -print -quit | grep -q .; then
-  # CP1A.260505.005 uses a flat /lib/modules tree in vendor_kernel_boot.
-  # Use the built kernel release as the module directory key; every module's
-  # own vermagic below is still checked against the kernel's Android KMI.
+elif [[ ${#MODULES_VERSION_DIRS[@]} -eq 0 ]] &&
+     find "$MODULES_BASE" -maxdepth 1 -type f -name '*.ko*' -print -quit | grep -q .; then
   MODULES_SOURCE_DIR="$MODULES_BASE"
   MODULES_VERSION="$KERNEL_RELEASE"
   MODULES_KMI="$KERNEL_KMI"
@@ -148,7 +146,6 @@ for module in "${EARLY_MODULES[@]}"; do
   [[ -z "$temporary_module" ]] || rm -f "$temporary_module"
 done
 
-# Validate every modules.load entry against the exact early ramdisk contents.
 while IFS= read -r entry || [[ -n "$entry" ]]; do
   entry="${entry%$'\r'}"
   [[ -z "$entry" || "$entry" == "#"* ]] && continue
@@ -163,7 +160,6 @@ DEST="$INITRD/lib/modules"
 mkdir -p "$DEST/$MODULES_VERSION"
 cp -a "$MODULES_SOURCE_DIR/." "$DEST/$MODULES_VERSION/"
 
-# Flatten the module tree expected by Halium's load_kernel_modules helper.
 shopt -s dotglob nullglob
 for item in "$DEST/$MODULES_VERSION"/*; do
   mv -f "$item" "$DEST/"
@@ -171,11 +167,8 @@ done
 rmdir "$DEST/$MODULES_VERSION"
 ln -sfn . "$DEST/$KERNEL_RELEASE"
 
-# Rebuild depmod metadata after flattening so modules.dep paths point at the
-# actual files. The version symlink mirrors the release used by uname -r.
 depmod -a -b "$INITRD" "$KERNEL_RELEASE"
 
-# Convert the Google module paths into module names and keep load order.
 : > "$DEST/modules.load"
 while IFS= read -r entry || [[ -n "$entry" ]]; do
   entry="${entry%$'\r'}"
@@ -194,20 +187,27 @@ done < "$MODULES_LOAD"
   echo "The generated top-level /lib/modules/modules.load is empty." >&2
   exit 1
 }
+
 UFS_CORE_MODULE=""
 for candidate in ufs_exynos_gs ufs_exynos_core; do
-  if grep -Eq "^$candidate$" "$DEST/modules.load"; then
+  if grep -Fxq "$candidate" "$DEST/modules.load"; then
     UFS_CORE_MODULE="$candidate"
     break
   fi
 done
 [[ -n "$UFS_CORE_MODULE" ]] || {
-  echo "No supported UFS core module (ufs-exynos-gs or ufs-exynos-core) is listed in modules.load." >&2
+  echo "No supported UFS core driver is listed in modules.load." >&2
   exit 1
 }
-grep -Eq '^fips140
+grep -Fxq 'fips140' "$DEST/modules.load" || {
+  echo "The FIPS core module is not listed in modules.load." >&2
+  exit 1
+}
+grep -Fxq 'ufs_pixel_fips140' "$DEST/modules.load" || {
+  echo "The Pixel UFS FIPS driver is not listed in modules.load." >&2
+  exit 1
+}
 
-# Verify modprobe resolves every requested early module with the final paths.
 while IFS= read -r module; do
   [[ -z "$module" || "$module" == "#"* ]] && continue
   modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
@@ -241,91 +241,6 @@ sha256sum "$OUTPUT" "$OUTPUT.module-vermagic.tsv" > "$OUTPUT.SHA256SUMS"
   echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
   echo "ufs_core_module=$UFS_CORE_MODULE"
   echo "fips140=present"
-  echo "ufs_pixel_fips140=present"
-  echo "modules_dep=$DEST/modules.dep"
-  echo "result=PASS"
-} | tee /dev/stderr
- "$DEST/modules.load" || {
-  echo "The FIPS core module is not listed in modules.load." >&2
-  exit 1
-}
-grep -Eq '^ufs_pixel_fips140
-
-# Verify modprobe resolves every requested early module with the final paths.
-while IFS= read -r module; do
-  [[ -z "$module" || "$module" == "#"* ]] && continue
-  modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
-    echo "modprobe cannot resolve early module: $module" >&2
-    exit 1
-  }
-done < "$DEST/modules.load"
-
-find "$DEST" -type f -name 'modules.dep' -print -quit | grep -q . || {
-  echo "depmod did not create modules.dep in the flattened module tree." >&2
-  exit 1
-}
-
-tmp_output="$OUTPUT.tmp"
-(
-  cd "$INITRD"
-  find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0
-) | gzip -9 > "$tmp_output"
-gzip -t "$tmp_output"
-mv -f "$tmp_output" "$OUTPUT"
-cp "$WORK/early-module-vermagic.tsv" "$OUTPUT.module-vermagic.tsv"
-sha256sum "$OUTPUT" "$OUTPUT.module-vermagic.tsv" > "$OUTPUT.SHA256SUMS"
-
-{
-  echo "halium_initramfs=$OUTPUT"
-  echo "kernel_release=$KERNEL_RELEASE"
-  echo "kernel_kmi=$KERNEL_KMI"
-  echo "early_module_release=$MODULES_VERSION"
-  echo "early_module_kmi=$MODULES_KMI"
-  echo "early_module_count=$module_count"
-  echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
-  echo "ufs_core=present"
-  echo "ufs_pixel_fips140=present"
-  echo "modules_dep=$DEST/modules.dep"
-  echo "result=PASS"
-} | tee /dev/stderr
- "$DEST/modules.load" || {
-  echo "The Pixel UFS FIPS driver is not listed in modules.load." >&2
-  exit 1
-}
-
-# Verify modprobe resolves every requested early module with the final paths.
-while IFS= read -r module; do
-  [[ -z "$module" || "$module" == "#"* ]] && continue
-  modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
-    echo "modprobe cannot resolve early module: $module" >&2
-    exit 1
-  }
-done < "$DEST/modules.load"
-
-find "$DEST" -type f -name 'modules.dep' -print -quit | grep -q . || {
-  echo "depmod did not create modules.dep in the flattened module tree." >&2
-  exit 1
-}
-
-tmp_output="$OUTPUT.tmp"
-(
-  cd "$INITRD"
-  find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0
-) | gzip -9 > "$tmp_output"
-gzip -t "$tmp_output"
-mv -f "$tmp_output" "$OUTPUT"
-cp "$WORK/early-module-vermagic.tsv" "$OUTPUT.module-vermagic.tsv"
-sha256sum "$OUTPUT" "$OUTPUT.module-vermagic.tsv" > "$OUTPUT.SHA256SUMS"
-
-{
-  echo "halium_initramfs=$OUTPUT"
-  echo "kernel_release=$KERNEL_RELEASE"
-  echo "kernel_kmi=$KERNEL_KMI"
-  echo "early_module_release=$MODULES_VERSION"
-  echo "early_module_kmi=$MODULES_KMI"
-  echo "early_module_count=$module_count"
-  echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
-  echo "ufs_core=present"
   echo "ufs_pixel_fips140=present"
   echo "modules_dep=$DEST/modules.dep"
   echo "result=PASS"
