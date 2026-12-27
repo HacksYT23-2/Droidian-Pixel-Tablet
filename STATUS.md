@@ -144,3 +144,55 @@ Before any future device write:
 The engineering target must be matched to the tablet's actual installed build. The repo records a prior Android 16 installation, but later audits include Android 17 factory images and the newest discovered December 2026 release is also Android 17. The single most useful device-side fact is the exact Build number / Android version from Settings → About tablet, or `adb shell getprop ro.build.fingerprint`.
 
 Until that baseline is known, build and source audits can proceed, but no image can be declared a compatible flash target.
+
+
+## Development work added on `bringup/tangorpro-android17-port` (2026-12-27)
+
+The following changes are committed on this separate branch. **All new workflows are unrun.** The GitHub connection used during this work can inspect and edit repository content and read Actions runs/logs/artifacts, but it does not expose a workflow-dispatch operation. Earlier branch push runs appeared as completed failures with zero jobs and no artifacts. Therefore no compiler output can be claimed from this session.
+
+### New build and validation workflows
+
+- `.github/workflows/factory-cp4a-audit.yml`: downloads the candidate CP4A.261205.008.B2 factory archive, checks the expected SHA-256, inspects boot headers and stock module sets, extracts text metadata from vendor/DLKM partitions, and unpacks the vendor_kernel_boot ramdisk to record early-module vermagics. It intentionally uploads text audit output rather than stock proprietary partition binaries. The third-party factory archive URL/hash are not considered verified until this workflow passes.
+- `.github/workflows/tangorpro-kernel-cp4a.yml`: syncs TangorPro device/module sources, pins `kernel/aosp` to `android14-6.1.172_r00`, builds, and gates output on 6.1.172 KMI prefix, Halium config, required UFS/FIPS modules, and module vermagic inventory. The pinned GKI tree differs from the factory kernel's source revision suffix; prefix-only success is not sufficient proof of ABI compatibility.
+- `.github/workflows/verify-kernel-against-stock.yml`: downloads kernel and factory audit artifacts from explicit run IDs and requires exact full `vermagic` equality for UFS core/FIPS, Wi-Fi, touch and Mali drivers. This is a hard gate, not an assurance that every vendor symbol/driver integration is correct.
+- `.github/workflows/halium-initramfs-generic.yml`: independently builds the official generic Halium ARM64 initramfs without pinning an obsolete 5.10 kernel artifact.
+- `.github/workflows/halium-initramfs-cp4a.yml`: selects the built kernel's own vendor_kernel_boot fragment containing UFS core and FIPS modules, injects those modules into the generic initramfs, and records a KMI check.
+- `.github/workflows/build-everything-cp4a.yml`: dispatches the CP4A factory audit, 6.1.172 kernel build, generic initramfs, Phosh rootfs and adaptation skeleton; waits for each; performs the stock module ABI gate; then builds the early-module initramfs and sparse userdata container from fresh run IDs.
+- `.github/workflows/lint-port-ci.yml`: uses pinned actionlint v1.7.12 and Bash syntax checks on pull requests and branch pushes.
+
+### Safety corrections
+
+- Retired the legacy `build-all.yml`, `candidate-images.yml`, `publish-candidate-release.yml`, `halium-initramfs-build.yml`, `tangorpro-build.yml` and `validate-kernel.yml` paths that built or packaged Android 13 / 5.10 artifacts against newer firmware.
+- Removed the fixed historical rootfs run ID from the userdata-image workflow.
+- Changed rootfs validation and installer inspection to require an explicit successful rootfs run ID.
+- Updated the README so it no longer implies that a bootable image already exists.
+- Updated `scripts/prepare-halium-initramfs.sh` to reject early modules whose Android KMI does not match the selected kernel KMI and to preserve a module vermagic report beside the generated initramfs.
+
+### Current status after these changes
+
+| Component | Status | Evidence |
+|---|---|---|
+| CP4A factory metadata audit workflow | Committed, unrun | Archive checksum, split boot images, DLKM and vendor ramdisk checks are scripted. No CI result yet. |
+| TangorPro 6.1.172 kernel build | Committed, unrun | Build workflow is pinned to the Android Common Kernel release tag; no compiler run/log yet. |
+| Exact selected-module ABI comparison | Committed, unrun | Comparator is scripted; no matched artifact pair exists yet. |
+| Generic Halium initramfs build | Committed, unrun | Official package extraction workflow exists; no new artifact yet. |
+| Early UFS/FIPS initramfs integration | Committed, unrun | Script now validates KMI; workflow has no execution result yet. |
+| Generic Phosh rootfs | Previously built | Historical success only; not rebuilt in this development branch. |
+| Adaptation package | Skeleton only | Existing official template generator does not configure the physical device. |
+| Complete boot image set | Not built | No safe assembler exists yet. |
+| Physical boot and hardware tests | Not tested | No device logs or test results have been supplied. |
+
+### Known remaining technical work
+
+1. Run the CP4A factory audit and establish the actual stock partition image names/sizes, header fields, early module set, vendor init configuration, panel-selection property, firmware references and exact per-module vermagics.
+2. Run the 6.1.172 kernel build. If the public device/module source fails to build against the pinned 6.1.172 common kernel, diagnose its source/KMI dependencies instead of weakening the checks.
+3. Require the exact module ABI comparator to pass. If the stock and rebuilt modules differ, pin or patch the correct Google source revision and repeat.
+4. Inspect the CP4A vendor init scripts, VINTF manifests, permissions, hardware services and module load configuration. Build a functional adaptation package from those exact inputs, not from the template skeleton.
+5. Add driver/userspace integration milestones for display/composer/Mali, touch, Wi-Fi, Bluetooth, audio, charging/power, sensors, camera, USB gadget/host, suspend/resume and pogo dock. Each needs static source/config checks and later physical tests.
+6. Build a real boot chain only after confirming boot image contents, bootconfig, ramdisk fragments, DTB/DTBO selection, exact partition size ceilings and AVB/vbmeta behavior against the selected installed build.
+7. Build a full stock rollback artifact set from the matching official factory archive, with checksums and backup/restore procedure. Do not publish a flash script before the matching installed build and partition layout are confirmed.
+8. After a separately approved first boot, gather serial/ADB/dmesg logs and test every target feature. Feature states must remain Untested until those logs or user test results exist.
+
+### Workflow execution limitation
+
+A pull request has to put the new `workflow_dispatch` files onto the repository's default branch before GitHub permits manual dispatch of those workflows. The current GitHub tool connection does not provide the workflow-dispatch endpoint. The branch includes a pull-request linter so its workflow YAML and shell scripts can be checked by Actions once the PR is opened. No PR merge, flash, erase, format or slot change has been performed.
