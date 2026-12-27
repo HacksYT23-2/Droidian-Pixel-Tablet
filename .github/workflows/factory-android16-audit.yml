@@ -235,7 +235,7 @@ jobs:
           # modules. The module binaries are not copied to the audit artifact.
           mkdir -p factory-audit/stock-module-modversions
           : > factory-audit/stock-module-modversions/index.tsv
-          for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+          for required in fips140.ko ufs-exynos-gs.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
             matches=()
             for root in "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot"; do
               while IFS= read -r match; do matches+=("$match"); done < <(
