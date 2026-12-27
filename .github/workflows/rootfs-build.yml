@@ -1,6 +1,7 @@
 name: Build generic Droidian Phosh rootfs (Halium API 33)
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
