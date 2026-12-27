@@ -48,7 +48,7 @@ jobs:
       - name: Download generic Halium initramfs from the exact run
         uses: actions/download-artifact@v4
         with:
-          name: tangorpro-cp4a-halium-generic-initramfs-arm64
+          name: tangorpro-halium-generic-initramfs-arm64
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.initramfs_run_id }}
