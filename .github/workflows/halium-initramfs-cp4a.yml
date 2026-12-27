@@ -11,6 +11,16 @@ on:
         description: "Successful generic Halium initramfs workflow run ID"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      kernel_run_id:
+        description: "Successful TangorPro 6.1.172 kernel workflow run ID"
+        required: true
+        type: string
+      initramfs_run_id:
+        description: "Successful generic Halium initramfs workflow run ID"
+        required: true
+        type: string
 
 permissions:
   actions: read
