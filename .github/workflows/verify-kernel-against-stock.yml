@@ -11,6 +11,16 @@ on:
         description: "Successful factory-cp4a-audit.yml workflow run ID"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      kernel_run_id:
+        description: "Successful tangorpro-kernel-cp4a.yml workflow run ID"
+        required: true
+        type: string
+      factory_run_id:
+        description: "Successful factory-cp4a-audit.yml workflow run ID"
+        required: true
+        type: string
 
 permissions:
   actions: read
