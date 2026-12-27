@@ -1,11 +1,8 @@
 name: Audit current TangorPro CP4A factory baseline
 
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [bringup/tangorpro-android17-port]
-    paths:
-      - ".github/workflows/factory-cp4a-audit.yml"
 
 permissions:
   contents: read
