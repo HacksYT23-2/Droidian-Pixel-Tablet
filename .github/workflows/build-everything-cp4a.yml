@@ -15,25 +15,6 @@ on:
         required: true
         default: "8"
         type: string
-  push:
-    branches:
-      - ownership/tangorpro-full-port
-    paths:
-      - ".github/workflows/build-everything-cp4a.yml"
-      - ".github/workflows/tangorpro-kernel-cp4a.yml"
-      - ".github/workflows/factory-cp4a-audit.yml"
-      - ".github/workflows/halium-initramfs-generic.yml"
-      - ".github/workflows/halium-initramfs-cp4a.yml"
-      - ".github/workflows/rootfs-build.yml"
-      - ".github/workflows/adaptation-template.yml"
-      - ".github/workflows/verify-kernel-against-stock.yml"
-      - ".github/workflows/validate-rootfs.yml"
-      - ".github/workflows/rootfs-installer-inspect.yml"
-      - ".github/workflows/rootfs-fastboot-userdata.yml"
-      - "scripts/**"
-      - "configs/**"
-      - "droidian/**"
-
 permissions:
   actions: read
   contents: read
