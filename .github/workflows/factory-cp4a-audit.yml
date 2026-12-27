@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-cp4a-factory-audit
+  group: tangorpro-cp4a-factory-audit-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
