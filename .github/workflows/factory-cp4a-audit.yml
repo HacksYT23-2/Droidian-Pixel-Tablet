@@ -189,12 +189,35 @@ jobs:
           printf 'vendor_kernel_boot_modules=%s\n' "$(wc -l < report/vendor_kernel_boot-modules.txt)" | tee -a report/module-counts.txt
 
           cat report/vendor_dlkm-module-vermagic.txt report/system_dlkm-module-vermagic.txt report/vendor_kernel_boot-module-vermagic.txt > report/stock-module-vermagic.tsv
+          mkdir -p report/stock-module-modversions
+          : > report/required-stock-modules.txt
+          : > report/stock-module-modversions/index.tsv
           for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
             if grep -q "$required" report/stock-module-vermagic.tsv; then
               echo "$required=present" >> report/required-stock-modules.txt
             else
               echo "$required=not-found" >> report/required-stock-modules.txt
             fi
+            mapfile -t matches < <(find "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot" -type f \\( -name "$required" -o -name "$required.xz" -o -name "$required.zst" \\) -print | sort)
+            if [[ ${#matches[@]} -eq 0 ]]; then
+              echo "$required=missing-from-extracted-stock-filesystems" >> report/stock-module-modversions/index.tsv
+              continue
+            fi
+            dump="report/stock-module-modversions/$required.txt"
+            first=1
+            for module in "${matches[@]}"; do
+              tmp="$RUNNER_TEMP/$required.modversions"
+              modprobe --dump-modversions "$module" | LC_ALL=C sort -k2,2 > "$tmp"
+              test -s "$tmp"
+              if [[ "$first" -eq 1 ]]; then
+                cp "$tmp" "$dump"
+                first=0
+              elif ! cmp -s "$tmp" "$dump"; then
+                echo "Conflicting stock symbol CRC tables for $required" >&2
+                exit 1
+              fi
+            done
+            printf '%s\\t%s\\n' "$required" "${#matches[@]}" >> report/stock-module-modversions/index.tsv
           done
           grep -q '6.1.172-android14-11-' report/system_dlkm-module-vermagic.txt
 
