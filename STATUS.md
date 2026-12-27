@@ -73,9 +73,9 @@ The user previously reported Android 16 installed. The currently installed build
 
 ### Newer December 2026 build lead
 
-A December 2, 2026 Google Pixel Community update lists CP4A.261205.008.B2 for Pixel Tablet. Third-party factory-image indexes report the filename `tangorpro-cp4a.261205.008.b2-factory-0b18094c.zip`, SHA-256 `0b18094cabd834f3ef9b346425b52f666d608fa03ac7a681f480f7a62d31fc36`, and a kernel release of `6.1.172-android14-11-g685790ab5382-ab16614533`.
+A December 2, 2026 Google Pixel Community update lists CP4A.261205.008.B2 for Pixel Tablet. The repository subsequently downloaded the official factory ZIP from Google's AOSP download host and validated its published SHA-256 in CI run [52157092312](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52157092312): filename `tangorpro-cp4a.261205.008.b2-factory-0b18094c.zip`, SHA-256 `0b18094cabd834f3ef9b346425b52f666d608fa03ac7a681f480f7a62d31fc36`. The audited stock kernel release is in the `6.1.172-android14-11` family.
 
-That CP4A factory ZIP and its checksum have **not** yet been independently downloaded and validated by this repository's CI. Treat these details as a research lead until the official download and SHA-256 are verified.
+This validates CP4A as a reproducible reference factory baseline in CI; it still does **not** prove the user's physical tablet is running CP4A.
 
 The published Google TangorPro kernel manifest refs currently expose `android-gs-tangorpro-6.1-android16`; no separate Android 17 TangorPro branch was found during this review. The manifest has a separate `aosp` project for `kernel/common` and a separate TangorPro device project. The TangorPro device project at this branch currently points to commit `cd669ce56d32a7577d74c5e2c83b31fb91e85e92`, dated June 7, 2025. Its branch history shows one substantive TangorPro device commit, which added the TangorPro DTS, panel, camera, audio, charging, battery, Type-C, touch, USB, WLAN and pogo sources. This is a useful device-source baseline, but it is not a current 2026 kernel baseline.
 
@@ -182,3 +182,48 @@ Feature matrix remains unchanged: display, touch, GPU, Wi-Fi, Bluetooth, audio, 
 6. Assemble boot/DTBO/vendor_boot/vendor_kernel_boot/DLKM images only after matching source modules, Android boot headers, AVB behavior and each target partition's exact capacity are verified.
 7. Test on the physical tablet only after a safe, build-matched flash/recovery plan exists. No flash, erase, format or slot-changing command has been run.
 
+
+
+## Live ownership update (2026-12-27, later CI pass)
+
+### Repository changes since the initial ownership report
+
+- The kernel workflow has been repaired and now validates the Halium fragment against the actual GS201 Kleaf `devices_defconfig_fragments` filegroup, rather than assuming the TangorPro package owns that shared filegroup.
+- The GKI fetch now uses Google's canonical `kernel/common` URL and a shallow pinned tag fetch for `android14-6.1.172_r00` (commit `fec170e6409ce49bc009a879fddb47f9a1ad9f01`). The new fetch path has been queued in CI; it has not yet completed the compile.
+- The generic early-module integration script now recognizes LZ4, gzip, XZ, Zstandard and raw CPIO ramdisks, checks the Android KMI of every early module, verifies both UFS core and Pixel FIPS modules are listed, regenerates flattened `depmod` metadata and records hashes. This helper has passed shell lint but has not yet completed an integrated initramfs CI run.
+- The CP4A-specific Halium initramfs integration workflow has been added. It selects the early ramdisk containing the exact UFS modules from the kernel's `vendor_kernel_boot.img`, then integrates those modules into the generic Halium image.
+- The factory audit now extracts symbol CRC tables for UFS core/FIPS, Wi-Fi, touch and Mali from the CP4A stock modules. The kernel workflow collects the corresponding built-module CRCs. A separate workflow compares stock and built vermagic plus selected symbol CRC tables.
+- The end-to-end workflow now calls all component workflows as reusable workflows in one parent Actions run. This avoids hard-coded historical run IDs and allows every component to consume artifacts by the same `github.run_id`.
+- The full pipeline includes kernel, factory audit, generic initramfs, Phosh rootfs, adaptation skeleton, stock ABI comparison, rootfs/GSI validation, recovery installer inspection, sparse userdata packaging and kernel-matched early-module initramfs integration.
+
+### Latest CI evidence
+
+- Workflow YAML and standalone Bash syntax/ShellCheck validation passed in [run 52159817641](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52159817641).
+- The earlier same-run component attempt [52159658450](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52159658450) successfully built and uploaded the Droidian adaptation skeleton artifact and generic Halium initramfs artifact. Its generic rootfs job was later cancelled by a newer run's concurrency lock; the end-to-end pipeline did not pass.
+- The first 6.1.172 GKI fetch attempt [52158668474](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52158668474) remained in the GKI fetch step for an unusually long time. It used the non-shallow fetch, so no conclusion about compilation or compatibility can be drawn from it.
+- A fresh full build run [52159848144](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52159848144) is now active with the shallow GKI fetch and a separate kernel concurrency lane. At the time of this update, rootfs, generic initramfs, adaptation and kernel jobs have started; the factory audit is queued. No kernel artifact, stock ABI comparison or complete pipeline result is available yet.
+
+### Current evidence-based state
+
+- **Workflow syntax and shell helper checks:** Validated in CI.
+- **CP4A factory package and stock module inventory:** Validated in CI by the earlier factory audit.
+- **Droidian adaptation skeleton:** Built in CI. It is a skeleton, not a functional TangorPro adaptation.
+- **Generic Halium initramfs:** Built in the current parent run. It has not yet been merged with device-specific early modules.
+- **Generic Phosh rootfs:** A fresh run is in progress; no artifact from the latest full run is confirmed yet.
+- **TangorPro 6.1.172 kernel/modules:** Not built yet. The latest shallow-fetch attempt is in progress.
+- **Stock module ABI comparison:** Not run against a fresh successful kernel artifact.
+- **Kernel-matched CP4A Halium initramfs:** Workflow added but not validated in CI yet.
+- **Device-specific boot-chain package and image:** Not built.
+- **AVB/vbmeta, partition capacity, backup/restore plan:** Not validated for a candidate.
+- **Physical tablet boot and all feature tests:** Not tested.
+
+The feature matrix remains unchanged: display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors, cameras, USB, suspend/resume and dock are all **Untested**. The successful CI steps above do not establish that any of those features work under Droidian.
+
+### Immediate dependency gates
+
+1. Finish the current shallow-fetch kernel build; capture exact failing logs if it does not pass.
+2. Complete the CP4A factory audit and produce the stock module symbol CRC tables.
+3. Compare the newly built modules against the exact CP4A stock vermagic and exported symbol CRC tables.
+4. Integrate the exact CP4A early UFS/FIPS modules and validate the Halium initramfs.
+5. Complete rootfs validation, recovery installer analysis and userdata container checks.
+6. Only then design an Android 17 CP4A candidate boot-chain package with exact stock boot headers, partition capacity and AVB handling. This would still be a CP4A reference image until the tablet's installed build is identified and matched.
