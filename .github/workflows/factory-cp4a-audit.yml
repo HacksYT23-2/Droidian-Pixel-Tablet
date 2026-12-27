@@ -211,7 +211,7 @@ jobs:
           : > report/stock-module-modversions/index.tsv
 
           for required in \
-            ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko \
+            ufs-exynos-gs.ko ufs-pixel-fips140.ko synadhd.ko \
             nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
             if grep -Fq "$required" report/stock-module-vermagic.tsv; then
               echo "$required=present" >> report/required-stock-modules.txt
