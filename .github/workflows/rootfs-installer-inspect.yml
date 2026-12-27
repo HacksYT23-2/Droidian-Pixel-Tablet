@@ -2,8 +2,13 @@ name: Inspect generic Droidian recovery installer
 
 on:
   workflow_dispatch:
+    inputs:
+      rootfs_run_id:
+        description: "Successful rootfs-build run ID to inspect"
+        required: true
+        type: string
   push:
-    branches: [main]
+    branches: [bringup/tangorpro-android17-port]
     paths:
       - ".github/workflows/rootfs-installer-inspect.yml"
 
@@ -23,7 +28,7 @@ jobs:
           name: tangorpro-halium13-generic-phosh-rootfs-api33
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 49768538151
+          run-id: ${{ inputs.rootfs_run_id }}
           path: rootfs-artifact
       - name: Extract recovery install scripts and inspect flash targets
         run: |
