@@ -1,83 +1,101 @@
-# Droidian / Phosh on Pixel Tablet (TangorPro)
+# Droidian TangorPro port plan
 
-## Goal
+## Scope and primary baseline
 
-Build a flashable Droidian (Phosh) port for Google Pixel Tablet `tangorpro` (Tensor G2 / GS201, 8 GB RAM, arm64) using GitHub Actions only.
+Primary target: Google Pixel Tablet (`tangorpro`, Tensor G2 / GS201, arm64), official Android 16 CP1A.260505.005 factory baseline, Linux 6.1.145.
 
-Required first-boot targets:
-1. Shell access and SSH over USB networking
-2. Display
-3. Touch
-4. Wi-Fi
+The CP1A factory ZIP and SHA-256 are validated by CI. This does not prove the physical tablet is currently on CP1A. Before a flash plan, read the installed build fingerprint and active slot from the device and match them to the official factory package.
 
-Porting route: Halium 13 + official Android API 33 Halium GSI integration + Droidian Phosh rootfs. Do not switch to Mobian or mainline Linux.
+## Engineering sequence
 
-## User-provided state
+### 1. Immutable stock baseline
+- Verify official factory ZIP SHA-256.
+- Inventory boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, DLKM and vbmeta images.
+- Extract VINTF manifests, stock init files, module load lists, early ramdisk modules and relevant build properties.
+- Record file hashes for every inspected stock text input.
+- Distinguish image file sizes from actual GPT partition capacities.
 
-- Tablet currently reported as Android 16.
-- Bootloader reported unlocked.
-- Factory reference: `CP3A.261005.002.A1`.
-- Kernel target: Google's Android 13 TangorPro 5.10 source.
-- Halium 13 base and generic Phosh rootfs are the selected stack.
+### 2. CP1A Linux 6.1.145 kernel
+- Sync `android-gs-tangorpro-6.1-android16`.
+- Pin Android Common Kernel `android14-6.1.145_r00`.
+- Apply the Halium fragment through the real GS201 Kleaf config filegroup.
+- Verify the final generated `.config`.
+- Build kernel and required device modules.
+- Compare stock and built vermagic plus selected symbol CRCs.
+- Fail closed if the kernel release or an early storage module name differs from the CP1A factory source without an explicit review.
 
-## Confirmed version mismatch
+### 3. Early storage and Halium initramfs
+- Select the early vendor ramdisk containing `fips140.ko`, `ufs-exynos-gs.ko` and `ufs-pixel-fips140.ko`.
+- Merge the CP1A-matched early modules into the generic Halium ARM64 initramfs.
+- Support CP1A's flat `/lib/modules/` layout.
+- Verify the Android KMI for each early module.
+- Rebuild `modules.dep`, validate every ordered `modules.load` entry, and verify `modprobe -n` resolution.
+- Build and hash the integrated initramfs.
 
-Google's official factory page identifies `CP3A.261005.002.A1` (October 2026) as Android 17.0.0, not Android 16. Official factory ZIP:
-https://dl.google.com/dl/android/aosp/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip
+### 4. Userspace compatibility
+- CP1A vendor properties include first API level 33 and frozen board API level 202504. AOSP's current vendor API conversion derives vendor API 33 for this device.
+- API33 is therefore the source-backed Droidian rootfs/GSI candidate, despite Android framework SDK36.
+- Validate the actual runtime `ro.vendor.api_level` on the tablet before finalizing the userspace pairing.
+- Validate generic Phosh rootfs and embedded Halium GSI independently.
+- A successful generic rootfs build does not prove the GSI boots with this vendor or that libhybris works.
 
-Google-published SHA-256:
-`09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
+### 5. Real TangorPro adaptation package
+Do not ship the generated documentation-only adaptation skeleton as a functional device package. Build an actual package from audited CP1A facts:
+- init and fstab integration based on stock files and Halium's own init model;
+- module load ordering and module dependencies;
+- udev permissions and sysfs permissions for touch, display, sensors, charging and dock;
+- firmware and userspace service dependencies;
+- VINTF/HAL bridge compatibility and service launch strategy;
+- USB gadget / RNDIS networking and first-boot SSH;
+- panel selection must use the runtime `ro.boot.primary_panel_drv`; do not assume the stock fallback equals the physical panel.
 
-The exact Android 13 kernel branch exists:
-`android-gs-tangorpro-5.10-android13-qpr3`.
+Each installed file must have a named source and a test proving it is used.
 
-Google also lists `android-gs-tangorpro-6.1-android16`. Do not combine 5.10 modules with 6.1 vendor modules. If the tablet is actually on Android 16/17 and its matching vendor/boot stack requires 6.1, stop the 5.10 packaging path and document the incompatibility. Do not downgrade firmware or bootloader.
+### 6. Android boot-chain packaging
+Only after the previous gates:
+- unpack stock CP1A headers and boot metadata;
+- determine which partitions truly need to change;
+- construct boot, init_boot, vendor_boot, vendor_kernel_boot and DTBO only if the required handoff is understood;
+- keep stock vendor, vendor_dlkm and system_dlkm untouched unless an exact matching rebuild is necessary and justified;
+- validate every output against actual GPT partition capacity, AVB/vbmeta descriptors, chained vbmeta and rollback rules;
+- compare exact stock image hashes/headers;
+- produce stock backups and a tested restore package.
 
-## Work sequence
+Factory image file sizes are not substitutes for GPT partition capacities.
 
-### 1. Factory image audit
-- Download the official Google factory ZIP in Actions.
-- Verify the published SHA-256 before extraction.
-- Inventory every partition image and byte size.
-- Inspect boot and vendor_boot headers, DTB/DTBO, AVB metadata, kernel release, dynamic partition metadata and vendor/system modules.
-- Preserve relevant stock images as workflow artifacts.
+### 7. Physical hardware qualification
+Use the exact CP1A candidate on the physical tablet only after a safe restore plan exists. Test and preserve evidence for every row:
 
-### 2. Kernel and modules
-- Sync the exact Google Android 13 TangorPro 5.10 manifest branch.
-- Use the manifest-provided TangorPro build entrypoint.
-- Build the kernel and all matching Google module source projects from that same branch.
-- Apply the Halium config fragment using the actual build system's supported mechanism.
-- Verify final .config, kernel release, module vermagic, DTBs and dist outputs.
-- Cache repo downloads/compiler outputs and retain diagnostics.
+| Feature | Required proof | Current status |
+|---|---|---|
+| Display | panel selected, DRM connector/modes, stable compositor | Untested |
+| Touch | touch device events, gestures and stylus | Untested |
+| GPU | renderer identifies Mali, accelerated compositing | Untested |
+| Wi-Fi | firmware, interface, scan, connect, traffic | Untested |
+| Bluetooth | controller init, scan, pair, audio/profile tests | Untested |
+| Audio | codec/amp/card detection, playback and capture | Untested |
+| Charging | USB/PD charging, battery/charger telemetry | Untested |
+| Sensors | enumerate and read accelerometer/gyro/light/proximity | Untested |
+| Cameras | enumerate front/rear sensors, preview and capture | Untested |
+| USB | gadget mode, RNDIS/ADB, host behavior | Untested |
+| Suspend/resume | enter suspend, wake sources, repeated cycles | Untested |
+| Dock | pogo detect, power, USB/audio/input as exposed | Untested |
 
-### 3. Early compatibility decision
-- Compare built 5.10 kernel/modules with the exact factory image's kernel and vendor modules.
-- Check boot header, vendor_boot layout, DTB/DTBO and partition fit.
-- Do not package a mixed-generation image. If 5.10 cannot run with the installed Android 16/17 vendor stack, record the evidence and identify the viable next branch without asking the user to downgrade.
+Do not mark a feature Working from kernel module presence or stock Android configuration. Do not mark Broken until a repeatable Droidian runtime failure is recorded.
 
-### 4. Official Droidian userspace
-- Use Droidian's official rootfs builder and Phosh recipe.
-- Include the official API 33 Android GSI package `android-system-gsi-33:arm64` and `adaptation-hybris-api33`.
-- Verify rootfs type, architecture, image size and SHA256SUMS.
-- Rootfs build currently uses Debian Trixie because current Droidian Phosh packages require `libaccountsservice0 >= 23.13.9`, which is not available in Bookworm.
+## Flash safety gates
 
-### 5. TangorPro device adaptation and image packaging
-- Derive init scripts, fstab, udev, properties, permissions, firmware links, modules and display/touch/Wi-Fi configuration from the verified factory image and device source.
-- Assemble only compatible boot-related images.
-- Check boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, vbmeta, vendor_dlkm and system_dlkm as applicable to the actual factory partition layout.
-- Validate image formats, headers, AVB state, partition sizes and SHA256 sums.
+No flash/erase/format/slot-change command has been executed. No flash instructions are authorized until:
+1. installed `ro.build.fingerprint`, active slot and fastbootd availability are read from the physical tablet;
+2. exact factory ZIP and checksum match the installed build;
+3. all target partitions, GPT capacities and AVB chain are verified;
+4. off-device stock backups and exact recovery images are available;
+5. the user receives an ordered, reversible restore procedure before any device write.
 
-### 6. First boot and safety
-- Do not write to the tablet until the exact partition write commands and recovery path are reviewed and approved by the user.
-- Before any flash/erase/slot operation, show the exact command, explain effects and recovery, then wait.
-- After a separately approved boot, validate SSH/USB networking, display, touch and Wi-Fi.
+## Evidence labels
 
-## Deliverables
+- **Built:** a CI job produced the artifact.
+- **Validated in CI:** a CI test or audit passed and its report is available.
+- **Boot-tested on device:** a physical Pixel Tablet booted that exact artifact and retained logs.
 
-- Verified kernel and matching module artifacts
-- Droidian Phosh rootfs and official Halium GSI package integration
-- Only compatible boot-related images
-- SHA256SUMS and build reports
-- `FLASH.md` containing exact flashing order, backup commands and recovery procedure for every changed partition
-
-No device partition has been written.
+A CI pass, GSI build, stock module inventory or QEMU boot is not a physical device test.
