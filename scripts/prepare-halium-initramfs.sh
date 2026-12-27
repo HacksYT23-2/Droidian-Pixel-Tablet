@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 usage() {
-  echo "Usage: $0 HALIUM_INITRAMFS.gz EARLY_VENDOR_RAMDISK.lz4 MODULES_LOAD KERNEL_RELEASE OUTPUT.gz" >&2
+  echo "Usage: $0 HALIUM_INITRAMFS.gz EARLY_VENDOR_RAMDISK MODULES_LOAD KERNEL_RELEASE OUTPUT.gz" >&2
   exit 2
 }
 [[ $# -eq 5 ]] || usage
@@ -13,18 +13,32 @@ MODULES_LOAD="$3"
 KERNEL_RELEASE="$4"
 OUTPUT="$5"
 
-for tool in gzip lz4 cpio depmod modprobe find sort; do
+for tool in gzip lz4 xz zstd cpio depmod modprobe modinfo file find sort mktemp; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "Required tool is missing: $tool" >&2
     exit 2
   }
 done
-for file in "$HALIUM_INITRAMFS" "$EARLY_VENDOR_RAMDISK" "$MODULES_LOAD"; do
-  [[ -s "$file" ]] || {
-    echo "Required input is missing or empty: $file" >&2
+for input in "$HALIUM_INITRAMFS" "$EARLY_VENDOR_RAMDISK" "$MODULES_LOAD"; do
+  [[ -s "$input" ]] || {
+    echo "Required input is missing or empty: $input" >&2
     exit 2
   }
 done
+
+kmi_from_release() {
+  local release="$1"
+  if [[ "$release" =~ ^([0-9]+\.[0-9]+)\.[0-9]+-(android[0-9]+-[0-9]+)- ]]; then
+    printf '%s-%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else
+    return 1
+  fi
+}
+
+KERNEL_KMI="$(kmi_from_release "$KERNEL_RELEASE")" || {
+  echo "Cannot extract Android KMI from kernel release: $KERNEL_RELEASE" >&2
+  exit 1
+}
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -38,8 +52,21 @@ gzip -dc "$HALIUM_INITRAMFS" | (
   cpio -idm --quiet --no-absolute-filenames
 )
 
-lz4 -d -q -f "$EARLY_VENDOR_RAMDISK" "$WORK/early.cpio"
-cpio -t < "$WORK/early.cpio" >/dev/null
+# vendor_kernel_boot ramdisk fragments may be LZ4, gzip, XZ, Zstandard,
+# or an already-decompressed CPIO archive.
+EARLY_TYPE="$(file -b "$EARLY_VENDOR_RAMDISK")"
+case "$EARLY_TYPE" in
+  *LZ4*) lz4 -dc "$EARLY_VENDOR_RAMDISK" > "$WORK/early.cpio" ;;
+  *gzip*) gzip -dc "$EARLY_VENDOR_RAMDISK" > "$WORK/early.cpio" ;;
+  *XZ*) xz -dc "$EARLY_VENDOR_RAMDISK" > "$WORK/early.cpio" ;;
+  *Zstandard*) zstd -q -d -c "$EARLY_VENDOR_RAMDISK" > "$WORK/early.cpio" ;;
+  *cpio*|*archive*) cp "$EARLY_VENDOR_RAMDISK" "$WORK/early.cpio" ;;
+  *)
+    echo "Unsupported early vendor ramdisk format: $EARLY_TYPE" >&2
+    exit 1
+    ;;
+esac
+cpio -t < "$WORK/early.cpio" > "$WORK/early-cpio-list.txt"
 (
   cd "$EARLY"
   cpio -idm --quiet --no-absolute-filenames < "$WORK/early.cpio"
@@ -51,27 +78,69 @@ MODULES_BASE="$EARLY/lib/modules"
   exit 1
 }
 
-MODULES_VERSION_DIR=""
-while IFS= read -r candidate; do
-  [[ -d "$candidate" ]] || continue
-  MODULES_VERSION_DIR="$candidate"
-  break
-done < <(find "$MODULES_BASE" -mindepth 1 -maxdepth 1 -type d -print | sort)
-
-[[ -n "$MODULES_VERSION_DIR" ]] || {
-  echo "No versioned module directory was found under $MODULES_BASE." >&2
-  find "$EARLY" -maxdepth 6 -type d -path '*/lib/modules*' -print >&2
+mapfile -t MODULES_VERSION_DIRS < <(
+  find "$MODULES_BASE" -mindepth 1 -maxdepth 1 -type d -print | sort
+)
+if [[ ${#MODULES_VERSION_DIRS[@]} -ne 1 ]]; then
+  echo "Expected one versioned module directory under $MODULES_BASE; found ${#MODULES_VERSION_DIRS[@]}." >&2
+  printf '%s\n' "${MODULES_VERSION_DIRS[@]}" >&2
   exit 1
-}
+fi
+MODULES_VERSION_DIR="${MODULES_VERSION_DIRS[0]}"
 MODULES_VERSION="$(basename "$MODULES_VERSION_DIR")"
-
-module_count="$(find "$MODULES_VERSION_DIR" -type f -name '*.ko' | wc -l)"
-[[ "$module_count" -gt 0 ]] || {
-  echo "The early vendor ramdisk module directory contains no .ko files." >&2
+MODULES_KMI="$(kmi_from_release "$MODULES_VERSION")" || {
+  echo "Cannot extract Android KMI from early module directory: $MODULES_VERSION" >&2
+  exit 1
+}
+[[ "$MODULES_KMI" == "$KERNEL_KMI" ]] || {
+  echo "Android KMI mismatch: kernel=$KERNEL_RELEASE ($KERNEL_KMI), early modules=$MODULES_VERSION ($MODULES_KMI)" >&2
   exit 1
 }
 
-# Validate every module path listed by the Google build before copying it.
+mapfile -t EARLY_MODULES < <(
+  find "$MODULES_VERSION_DIR" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort
+)
+module_count="${#EARLY_MODULES[@]}"
+[[ "$module_count" -gt 0 ]] || {
+  echo "The early vendor ramdisk module directory contains no kernel modules." >&2
+  exit 1
+}
+
+: > "$WORK/early-module-vermagic.tsv"
+for module in "${EARLY_MODULES[@]}"; do
+  inspect_module="$module"
+  temporary_module=""
+  case "$module" in
+    *.ko.xz)
+      temporary_module="$(mktemp "$WORK/module.XXXXXX.ko")"
+      xz -dc "$module" > "$temporary_module"
+      inspect_module="$temporary_module"
+      ;;
+    *.ko.zst)
+      temporary_module="$(mktemp "$WORK/module.XXXXXX.ko")"
+      zstd -q -d -c "$module" > "$temporary_module"
+      inspect_module="$temporary_module"
+      ;;
+  esac
+
+  vermagic="$(modinfo -F vermagic "$inspect_module")" || {
+    echo "Could not read vermagic: $module" >&2
+    exit 1
+  }
+  module_release="${vermagic%% *}"
+  module_kmi="$(kmi_from_release "$module_release")" || {
+    echo "Cannot extract Android KMI from module vermagic: $module ($vermagic)" >&2
+    exit 1
+  }
+  [[ "$module_kmi" == "$KERNEL_KMI" ]] || {
+    echo "Android KMI mismatch: kernel=$KERNEL_RELEASE ($KERNEL_KMI), module=$module ($vermagic; $module_kmi)" >&2
+    exit 1
+  }
+  printf '%s\t%s\n' "${module#"$MODULES_VERSION_DIR"/}" "$vermagic" >> "$WORK/early-module-vermagic.tsv"
+  [[ -z "$temporary_module" ]] || rm -f "$temporary_module"
+done
+
+# Validate every modules.load entry against the exact early ramdisk contents.
 while IFS= read -r entry || [[ -n "$entry" ]]; do
   entry="${entry%$'\r'}"
   [[ -z "$entry" || "$entry" == "#"* ]] && continue
@@ -86,22 +155,19 @@ DEST="$INITRD/lib/modules"
 mkdir -p "$DEST/$MODULES_VERSION"
 cp -a "$MODULES_VERSION_DIR/." "$DEST/$MODULES_VERSION/"
 
-# Generate dependency metadata while modules are still in their normal
-# versioned directory. Halium later creates /lib/modules/$(uname -r) as a
-# symlink to /lib/modules, so the generated metadata is flattened alongside
-# the module tree below.
-depmod -a -b "$INITRD" "$MODULES_VERSION"
-
-# Move the version directory contents to /lib/modules itself. This matches
-# the layout expected by scripts/halium::load_kernel_modules().
+# Flatten the module tree expected by Halium's load_kernel_modules helper.
 shopt -s dotglob nullglob
 for item in "$DEST/$MODULES_VERSION"/*; do
   mv -f "$item" "$DEST/"
 done
 rmdir "$DEST/$MODULES_VERSION"
+ln -sfn . "$DEST/$KERNEL_RELEASE"
 
-# Convert kernel/.../module.ko paths to module names for modprobe without
-# invoking an external text parser. Preserve the original load order.
+# Rebuild depmod metadata after flattening so modules.dep paths point at the
+# actual files. The version symlink mirrors the release used by uname -r.
+depmod -a -b "$INITRD" "$KERNEL_RELEASE"
+
+# Convert the Google module paths into module names and keep load order.
 : > "$DEST/modules.load"
 while IFS= read -r entry || [[ -n "$entry" ]]; do
   entry="${entry%$'\r'}"
@@ -120,29 +186,24 @@ done < "$MODULES_LOAD"
   echo "The generated top-level /lib/modules/modules.load is empty." >&2
   exit 1
 }
+grep -Eq '^ufs_exynos_core$' "$DEST/modules.load" || {
+  echo "The UFS core driver is not listed in modules.load." >&2
+  exit 1
+}
+grep -Eq '^ufs_pixel_fips140$' "$DEST/modules.load" || {
+  echo "The Pixel UFS FIPS driver is not listed in modules.load." >&2
+  exit 1
+}
 
-# The running kernel release may have a different SCM suffix from the GKI
-# vendor-module release. Expose the flattened module root under uname -r.
-ln -sfn . "$DEST/$KERNEL_RELEASE"
-
-# Verify that modprobe can resolve every requested early module using the
-# exact lookup path and release string used by the initramfs.
-while IFS= read -r module || [[ -n "$module" ]]; do
-  [[ -z "$module" || "$module" == \#* ]] && continue
+# Verify modprobe resolves every requested early module with the final paths.
+while IFS= read -r module; do
+  [[ -z "$module" || "$module" == "#"* ]] && continue
   modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
     echo "modprobe cannot resolve early module: $module" >&2
     exit 1
   }
 done < "$DEST/modules.load"
 
-grep -Eq '^ufs_exynos_core$' "$DEST/modules.load" || {
-  echo "The UFS core driver is not listed in the top-level modules.load." >&2
-  exit 1
-}
-find "$DEST" -type f -name 'ufs-exynos-core.ko' -print -quit | grep -q . || {
-  echo "The UFS core driver is absent from the rebuilt Halium initramfs." >&2
-  exit 1
-}
 find "$DEST" -type f -name 'modules.dep' -print -quit | grep -q . || {
   echo "depmod did not create modules.dep in the flattened module tree." >&2
   exit 1
@@ -155,14 +216,19 @@ tmp_output="$OUTPUT.tmp"
 ) | gzip -9 > "$tmp_output"
 gzip -t "$tmp_output"
 mv -f "$tmp_output" "$OUTPUT"
+cp "$WORK/early-module-vermagic.tsv" "$OUTPUT.module-vermagic.tsv"
+sha256sum "$OUTPUT" "$OUTPUT.module-vermagic.tsv" > "$OUTPUT.SHA256SUMS"
 
 {
   echo "halium_initramfs=$OUTPUT"
   echo "kernel_release=$KERNEL_RELEASE"
+  echo "kernel_kmi=$KERNEL_KMI"
   echo "early_module_release=$MODULES_VERSION"
+  echo "early_module_kmi=$MODULES_KMI"
   echo "early_module_count=$module_count"
   echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
-  echo "ufs_driver=$(find "$DEST" -type f -name 'ufs-exynos-core.ko' -print -quit)"
+  echo "ufs_core=present"
+  echo "ufs_pixel_fips140=present"
   echo "modules_dep=$DEST/modules.dep"
   echo "result=PASS"
 } | tee /dev/stderr
