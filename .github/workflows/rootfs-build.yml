@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-phosh-rootfs-api33
-  cancel-in-progress: true
+  group: tangorpro-phosh-rootfs-api33-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   rootfs:
