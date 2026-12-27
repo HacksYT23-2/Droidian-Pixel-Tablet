@@ -75,7 +75,7 @@ jobs:
           test -n "$KERNEL_RELEASE"
           printf 'kernel_release=%s\n' "$KERNEL_RELEASE" | tee report/kernel-release.txt
 
-          grep -q 'ufs-exynos-core[.]ko' "$DIST/vendor_kernel_boot.modules.load"
+          grep -q 'ufs-exynos-gs[.]ko' "$DIST/vendor_kernel_boot.modules.load"
           grep -q 'ufs-pixel-fips140[.]ko' "$DIST/vendor_kernel_boot.modules.load"
           cp "$DIST/vendor_kernel_boot.modules.load" report/vendor_kernel_boot.modules.load
           python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "$DIST/vendor_kernel_boot.img" --out report/vendor-kernel-boot-unpacked > report/vendor-kernel-boot-header.txt
@@ -96,7 +96,7 @@ jobs:
             else
               cp "$fragment" "$payload"
             fi
-            if cpio -it < "$payload" 2>/dev/null | grep -q 'ufs-exynos-core[.]ko'; then
+            if cpio -it < "$payload" 2>/dev/null | grep -q 'ufs-exynos-gs[.]ko'; then
               if cpio -it < "$payload" 2>/dev/null | grep -q 'ufs-pixel-fips140[.]ko'; then
                 selected="$fragment"
                 cp "$payload" report/selected-early-vendor-ramdisk.cpio
@@ -128,7 +128,7 @@ jobs:
           gzip -t out/halium-initramfs-cp4a.img
           test -s out/halium-initramfs-cp4a.img.module-vermagic.tsv
           grep -q '^result=PASS$' report/initramfs-module-audit.txt
-          grep -q 'ufs-exynos-core[.]ko' report/initramfs-module-audit.txt
+          grep -q 'ufs-exynos-gs[.]ko' report/initramfs-module-audit.txt
           grep -q 'ufs-pixel-fips140[.]ko' report/vendor_kernel_boot.modules.load
           sha256sum out/halium-initramfs-cp4a.img out/halium-initramfs-cp4a.img.module-vermagic.tsv > out/SHA256SUMS
           {
