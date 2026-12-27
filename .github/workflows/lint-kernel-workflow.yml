@@ -51,3 +51,4 @@ jobs:
           fi
           bash -n "${scripts[@]}"
           shellcheck --severity=error "${scripts[@]}"
+          python3 -m py_compile scripts/audit-tangorpro-stock-reference.py
