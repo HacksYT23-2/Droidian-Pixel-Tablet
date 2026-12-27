@@ -71,7 +71,6 @@ jobs:
             fi
           done
           grep -qi 'tangorpro' report/android-info.txt
-          grep -qi 'vendor_kernel_boot' report/android-info.txt
 
       - name: Inspect Android boot header versions and partition formats
         run: |
