@@ -7,6 +7,12 @@ on:
         description: "Successful rootfs-build run ID to inspect"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      rootfs_run_id:
+        description: "Successful rootfs-build run ID to inspect"
+        required: true
+        type: string
 
 permissions:
   actions: read
