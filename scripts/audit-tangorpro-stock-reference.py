@@ -195,6 +195,7 @@ def main() -> int:
     panel_prop_referenced = "ro.boot.primary_panel_drv" in contents["display_script"]
     panel_report = text_file(audit / "init-boot-panel-properties.txt", required=False)
     panel_values = matches(panel_report, r"ro\.boot\.primary_panel_drv[= ]+([A-Za-z0-9_.-]+)")
+    panel_fallback = matches(contents["display_script"], r'(?m)^\s*panel_drv="([^"]+)"')
     controller = matches(usb, r'(?m)^\s*setprop sys\.usb\.controller "([^"]+)"')
 
     input_hashes = {str(p.relative_to(audit)): digest(p) for p in files.values()}
@@ -236,6 +237,7 @@ def main() -> int:
             "usb_controller": controller,
             "display_panel_property_selector_present": panel_prop_referenced,
             "panel_property_values_found_in_init_boot": panel_values,
+            "panel_driver_fallback_when_property_empty": panel_fallback,
         },
         "input_sha256": input_hashes,
         "vendor_api_compatibility": vendor_api,
@@ -261,7 +263,8 @@ def main() -> int:
         f"- Droidian rootfs API candidate: {vendor_api['matching_droidian_rootfs_api_candidate']} based on the AOSP vendor API calculation; confirm against runtime ro.vendor.api_level before a final compatibility claim.",
         "- Note: Android 14 QPR3 and later deprecate ro.vndk.version; use the vendor API properties instead of assuming the current Android SDK level equals the vendor interface level.",
         f"- Stock display script dynamically selects the panel using ro.boot.primary_panel_drv: {'yes' if panel_prop_referenced else 'no'}",
-        f"- Panel property value found in init_boot extraction: {', '.join(panel_values) if panel_values else 'not resolved by this audit'}",
+        f"- Panel property value found in init_boot extraction: {', '.join(panel_values) if panel_values else 'not present in the init_boot ramdisk; runtime value remains unverified'}",
+        f"- Stock display-script fallback when the property is empty: {', '.join(panel_fallback) if panel_fallback else 'not found'}",
         "",
         "## HAL declarations",
         "",
