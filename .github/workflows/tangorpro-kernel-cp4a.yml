@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-kernel-cp4a-ownership
+  group: tangorpro-kernel-cp4a-ownership-v2
   cancel-in-progress: false
 
 jobs:
@@ -125,7 +125,7 @@ jobs:
           # repo-managed projects may not have an "origin" remote. Fetch the
           # public Google repository explicitly instead of relying on one.
           git -C kernel/aosp remote -v | tee common-kernel-remotes.txt
-          git -C kernel/aosp fetch --no-tags https://android.googlesource.com/kernel/common \
+          git -C kernel/aosp fetch --depth=1 --no-tags https://android.googlesource.com/kernel/common \
             "refs/tags/$KERNEL_COMMON_TAG:refs/tags/$KERNEL_COMMON_TAG"
           git -C kernel/aosp checkout --detach "$KERNEL_COMMON_TAG"
 
