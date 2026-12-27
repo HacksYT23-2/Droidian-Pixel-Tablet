@@ -99,6 +99,11 @@ jobs:
           echo "- Exact stock module ABI gate: https://github.com/$GH_REPO/actions/runs/$VERIFY_ID" | tee -a "$GITHUB_STEP_SUMMARY"
           gh run watch "$VERIFY_ID" --exit-status --interval 30
 
+          EARLY_INITRAMFS_ID="$(dispatch halium-initramfs-cp4a.yml \
+            -f "kernel_run_id=$KERNEL_ID" -f "initramfs_run_id=$INITRAMFS_ID")"
+          echo "- Kernel-matched Halium initramfs: https://github.com/$GH_REPO/actions/runs/$EARLY_INITRAMFS_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run watch "$EARLY_INITRAMFS_ID" --exit-status --interval 30
+
           USERDATA_ID="$(dispatch rootfs-fastboot-userdata.yml \
             -f "rootfs_run_id=$ROOTFS_ID" -f "rootfs_size_gib=$ROOTFS_SIZE_GIB")"
           echo "- Sparse userdata container: https://github.com/$GH_REPO/actions/runs/$USERDATA_ID" | tee -a "$GITHUB_STEP_SUMMARY"
