@@ -1,11 +1,8 @@
 name: Build generic Droidian Halium initramfs (arm64)
 
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [bringup/tangorpro-android17-port]
-    paths:
-      - ".github/workflows/halium-initramfs-generic.yml"
 
 permissions:
   contents: read
