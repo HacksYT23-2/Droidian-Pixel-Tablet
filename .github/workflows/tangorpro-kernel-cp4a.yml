@@ -4,15 +4,8 @@ name: Build TangorPro kernel against CP4A 6.1.172
 # Passing CI is not a boot test or a flashable-image claim.
 
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches:
-      - ownership/tangorpro-full-port
-    paths:
-      - ".github/workflows/tangorpro-kernel-cp4a.yml"
-      - "scripts/build-kernel.sh"
-      - "configs/**"
-      - "droidian/**"
 
 permissions:
   contents: read
