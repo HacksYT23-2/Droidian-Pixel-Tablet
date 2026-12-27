@@ -184,7 +184,6 @@ jobs:
               cpio -idm --quiet --no-absolute-filenames < "$payload"
             )
           done
-          "$RUNNER_TEMP/vendor_kernel_boot"
           find "$RUNNER_TEMP/vendor_kernel_boot" -type f \
             \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) \
             -print | sort > report/vendor_kernel_boot-modules.txt
