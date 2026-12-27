@@ -61,12 +61,12 @@ jobs:
           set -Eeuo pipefail
           mkdir -p report out
           mapfile -t DIST_DIRS < <(find kernel-artifact -type f -path '*/dist/vendor_kernel_boot.img' -printf '%h\n' | sort -u)
-          if [[ \${#DIST_DIRS[@]} -ne 1 ]]; then
-            echo "Expected exactly one kernel dist directory; found \${#DIST_DIRS[@]}" >&2
+          if [[ ${#DIST_DIRS[@]} -ne 1 ]]; then
+            echo "Expected exactly one kernel dist directory; found ${#DIST_DIRS[@]}" >&2
             find kernel-artifact -type f -path '*/dist/*' -printf '%p %s bytes\n' | sort > report/kernel-artifact-inventory.txt
             exit 1
           fi
-          DIST="\${DIST_DIRS[0]}"
+          DIST="${DIST_DIRS[0]}"
           for file in Image vendor_kernel_boot.img vendor_kernel_boot.modules.load; do
             test -s "$DIST/$file"
           done
