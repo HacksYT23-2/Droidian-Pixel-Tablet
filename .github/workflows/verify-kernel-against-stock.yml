@@ -1,0 +1,153 @@
+name: Verify CP4A kernel modules against stock factory ABI
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: "Successful tangorpro-kernel-cp4a.yml workflow run ID"
+        required: true
+        type: string
+      factory_run_id:
+        description: "Successful factory-cp4a-audit.yml workflow run ID"
+        required: true
+        type: string
+  push:
+    branches: [bringup/tangorpro-android17-port]
+    paths:
+      - ".github/workflows/verify-kernel-against-stock.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compare:
+    name: Compare source-built modules with CP4A stock module ABI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Download source-built kernel artifact from exact run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tangorpro-cp4a-linux-6.1.172-kernel-*
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.kernel_run_id }}
+          path: kernel-artifact
+
+      - name: Download verified CP4A stock metadata from exact factory run
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-cp4a-261205-008-b2-factory-audit
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.factory_run_id }}
+          path: factory-audit
+
+      - name: Enforce exact module vermagic for boot-critical drivers
+        run: |
+          set -Eeuo pipefail
+          mkdir -p report
+          test -s kernel-artifact/build-report/module-vermagic.tsv
+          test -s factory-audit/stock-module-vermagic.tsv
+          python3 - <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import sys
+
+          kernel_file = Path("kernel-artifact/build-report/module-vermagic.tsv")
+          stock_file = Path("factory-audit/stock-module-vermagic.tsv")
+
+          def read_table(path):
+              values = defaultdict(set)
+              errors = []
+              for number, raw in enumerate(path.read_text().splitlines(), 1):
+                  if not raw.strip():
+                      continue
+                  parts = raw.split("\t", 1)
+                  if len(parts) != 2:
+                      errors.append(f"{path}:{number}: malformed tab-separated row: {raw!r}")
+                      continue
+                  module_path, vermagic = parts
+                  basename = module_path.replace("\\", "/").rsplit("/", 1)[-1]
+                  if not basename.endswith(".ko"):
+                      continue
+                  if not vermagic or " " not in vermagic:
+                      errors.append(f"{path}:{number}: missing/unparseable vermagic for {basename}: {vermagic!r}")
+                      continue
+                  values[basename].add(vermagic.strip())
+              return values, errors
+
+          built, built_errors = read_table(kernel_file)
+          stock, stock_errors = read_table(stock_file)
+          required = [
+              "ufs-exynos-core.ko",
+              "ufs-pixel-fips140.ko",
+              "synadhd.ko",
+              "nvt_touch.ko",
+              "goog_touch_interface.ko",
+              "mali_kbase.ko",
+          ]
+          lines = []
+          failures = built_errors + stock_errors
+          for module in required:
+              b = built.get(module, set())
+              s = stock.get(module, set())
+              lines.append(f"{module}:")
+              lines.append(f"  built_vermagic={sorted(b)!r}")
+              lines.append(f"  stock_vermagic={sorted(s)!r}")
+              if len(b) != 1:
+                  failures.append(f"{module}: expected exactly one source-built vermagic, found {sorted(b)!r}")
+              if len(s) != 1:
+                  failures.append(f"{module}: expected exactly one stock vermagic, found {sorted(s)!r}")
+              if len(b) == 1 and len(s) == 1 and b != s:
+                  failures.append(f"{module}: source-built vermagic does not exactly match CP4A stock")
+              if len(b) == 1 and len(s) == 1 and b == s:
+                  lines.append("  exact_match=PASS")
+              else:
+                  lines.append("  exact_match=FAIL")
+
+          common = sorted(set(built) & set(stock))
+          mismatches = []
+          for module in common:
+              if built[module].isdisjoint(stock[module]):
+                  mismatches.append((module, sorted(built[module]), sorted(stock[module])))
+          lines.append(f"common_module_basename_count={len(common)}")
+          lines.append(f"optional_module_vermagic_mismatch_count={len(mismatches)}")
+          for module, b, s in mismatches:
+              lines.append(f"optional_mismatch {module}: built={b!r} stock={s!r}")
+
+          Path("report/module-abi-comparison.txt").write_text("\n".join(lines) + "\n")
+          if failures:
+              Path("report/failures.txt").write_text("\n".join(failures) + "\n")
+              print("\n".join(failures), file=sys.stderr)
+              raise SystemExit(1)
+          Path("report/result.txt").write_text("result=PASS\nexact_boot_critical_module_vermagic=PASS\n")
+          print("\n".join(lines))
+          print("Exact boot-critical module vermagic comparison: PASS")
+          PY
+
+      - name: Upload ABI comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-stock-kernel-abi-comparison-${{ github.run_id }}
+          path: report/**
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summarize compatibility gate
+        if: always()
+        run: |
+          {
+            echo "## CP4A stock/module compatibility gate"
+            if [[ -s report/result.txt ]]; then
+              cat report/result.txt
+              echo "Exact full vermagic was compared for UFS core/FIPS, Wi-Fi, touch and Mali GPU drivers."
+            else
+              echo "FAILED: no successful exact ABI comparison report was produced."
+            fi
+            echo "A successful ABI gate is not proof of bootability or hardware functionality."
+            echo "No device was flashed or modified."
+          } >> "$GITHUB_STEP_SUMMARY"
