@@ -1,6 +1,7 @@
 name: Generate official Droidian TangorPro adaptation package skeleton
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
