@@ -215,7 +215,7 @@ jobs:
             exit 1
           fi
 
-          for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+          for required in ufs-exynos-gs.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
             grep -Fq "/$required" build-report/modules.list || {
               echo "Required stock module was not produced: $required" >&2
               exit 1
@@ -223,7 +223,7 @@ jobs:
           done
 
           mkdir -p build-report/module-symbol-versions
-          for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+          for required in ufs-exynos-gs.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
             mapfile -t matches < <(grep -F "/$required" build-report/modules.list | sort -u)
             first=1
             output="build-report/module-symbol-versions/$required.txt"
