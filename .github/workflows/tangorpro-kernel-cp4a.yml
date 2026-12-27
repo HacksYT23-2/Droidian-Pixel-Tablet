@@ -274,8 +274,8 @@ jobs:
             halium-defconfig-integration.txt
             halium-fragment-sha256.txt
             tangorpro-build-definition.diff
-        if-no-files-found: error
-        retention-days: 30
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload diagnostics
         if: always()
@@ -295,8 +295,8 @@ jobs:
             halium-defconfig-integration.txt
             halium-fragment-sha256.txt
             tangorpro-build-definition.diff
-        if-no-files-found: ignore
-        retention-days: 14
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Summarize build status
         if: always()
