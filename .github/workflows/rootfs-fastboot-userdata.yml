@@ -26,7 +26,8 @@ on:
         type: string
       rootfs_size_gib:
         description: "Size the inner rootfs.img is grown to (GiB), as setup.sh does"
-        required: true
+        required: false
+        type: string
         default: "8"
 
 permissions:
