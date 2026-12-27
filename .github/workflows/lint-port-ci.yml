@@ -1,0 +1,45 @@
+name: Lint GitHub Actions and port shell scripts
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [bringup/tangorpro-android17-port]
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go for pinned actionlint
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.0"
+          cache: false
+
+      - name: Install actionlint
+        run: |
+          set -Eeuo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -version
+
+      - name: Lint all workflow files
+        run: |
+          set -Eeuo pipefail
+          "$(go env GOPATH)/bin/actionlint" -color .github/workflows/*.yml
+
+      - name: Validate shell script syntax
+        run: |
+          set -Eeuo pipefail
+          while IFS= read -r -d '' script; do
+            echo "Checking $script"
+            bash -n "$script"
+          done < <(find scripts -type f -name '*.sh' -print0 | sort -z)
