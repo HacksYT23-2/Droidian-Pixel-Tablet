@@ -16,32 +16,37 @@ permissions:
 
 jobs:
   quality:
-    name: Validate workflow syntax and shell helpers
+    name: Validate workflow YAML and shell helpers
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install actionlint and ShellCheck
+      - name: Set up pinned Go toolchain
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.0"
+          cache: false
+
+      - name: Install pinned actionlint
         run: |
           set -Eeuo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck
-          curl --fail --show-error --silent --location \
-            https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash \
-            | bash -s -- latest
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -version
 
-      - name: Validate every repository workflow
+      - name: Validate all GitHub Actions workflows
         run: |
           set -Eeuo pipefail
-          ./actionlint -color .github/workflows/*.yml
+          # Inline workflow scripts are intentionally linted as shell in their
+          # own workflow/test steps; here actionlint validates YAML/expressions.
+          "$(go env GOPATH)/bin/actionlint" -color -shellcheck= .github/workflows/*.yml
 
-      - name: Validate Bash syntax and ShellCheck errors
+      - name: Validate standalone Bash scripts
         run: |
           set -Eeuo pipefail
           mapfile -t scripts < <(find scripts -maxdepth 1 -type f -name '*.sh' -print | sort)
           if [[ ${#scripts[@]} -eq 0 ]]; then
-            echo "No shell scripts found."
+            echo "No standalone shell scripts found." >&2
             exit 1
           fi
           bash -n "${scripts[@]}"
