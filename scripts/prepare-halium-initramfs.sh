@@ -49,7 +49,7 @@ mkdir -p "$INITRD" "$EARLY" "$(dirname "$OUTPUT")"
 gzip -t "$HALIUM_INITRAMFS"
 gzip -dc "$HALIUM_INITRAMFS" | (
   cd "$INITRD"
-  cpio -idm --quiet --no-absolute-filenames
+  sudo cpio -idm --quiet --no-absolute-filenames
 )
 
 # vendor_kernel_boot ramdisk fragments may be LZ4, gzip, XZ, Zstandard,
@@ -69,7 +69,7 @@ esac
 cpio -t < "$WORK/early.cpio" > "$WORK/early-cpio-list.txt"
 (
   cd "$EARLY"
-  cpio -idm --quiet --no-absolute-filenames < "$WORK/early.cpio"
+  sudo cpio -idm --quiet --no-absolute-filenames < "$WORK/early.cpio"
 )
 
 MODULES_BASE="$EARLY/lib/modules"
