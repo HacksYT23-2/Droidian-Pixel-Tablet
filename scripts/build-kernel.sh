@@ -3,7 +3,9 @@ set -Eeuo pipefail
 
 PORT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_TREE="${TANGORPRO_KERNEL_DIR:-$PORT_ROOT/kernel}"
-KERNEL_BRANCH="${TANGORPRO_KERNEL_BRANCH:-android-gs-tangorpro-5.10-android13-qpr3}"
+# Current project target: CP4A.261205.008.B2 factory baseline (Linux 6.1.172).
+# Override only when intentionally auditing a different exact factory build.
+KERNEL_BRANCH="${TANGORPRO_KERNEL_BRANCH:-android-gs-tangorpro-6.1-android16}"
 ACTION="${1:---build-only}"
 
 case "$ACTION" in
