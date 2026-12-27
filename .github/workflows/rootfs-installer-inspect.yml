@@ -7,10 +7,6 @@ on:
         description: "Successful rootfs-build run ID to inspect"
         required: true
         type: string
-  push:
-    branches: [bringup/tangorpro-android17-port]
-    paths:
-      - ".github/workflows/rootfs-installer-inspect.yml"
 
 permissions:
   actions: read
