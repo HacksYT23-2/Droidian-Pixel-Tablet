@@ -33,14 +33,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      TANGORPRO_KERNEL_DIR: \${{ github.workspace }}/kernel
+      TANGORPRO_KERNEL_DIR: ${{ github.workspace }}/kernel
       TANGORPRO_KERNEL_BRANCH: android-gs-tangorpro-6.1-android16
-      TANGORPRO_PORT_ROOT: \${{ github.workspace }}
+      TANGORPRO_PORT_ROOT: ${{ github.workspace }}
       BUILD_AOSP_KERNEL: "1"
       REPO_JOBS: "4"
       SKIP_MRPROPER: "0"
       FAST_BUILD: "1"
-      KERNEL_COMMON_TAG: \${{ inputs.kernel_common_tag || 'android14-6.1.172_r00' }}
+      KERNEL_COMMON_TAG: ${{ inputs.kernel_common_tag || 'android14-6.1.172_r00' }}
       EXPECTED_COMMON_SHA: fec170e6409ce49bc009a879fddb47f9a1ad9f01
       EXPECTED_RELEASE_PREFIX: 6.1.172-android14-11
 
@@ -105,8 +105,8 @@ jobs:
           OLD='https://androidbuildinternal.googleapis.com/android/internal/build/v3/builds/{build_number}/{target}/attempts/latest/artifacts/{filename}/url?redirect=true'
           NEW='https://ci.android.com/builds/submitted/{build_number}/{target}/latest/raw/{filename}'
           mapfile -t OLD_MATCHES < <(grep -rlF --include='*.bzl' "$OLD" kernel || true)
-          if [[ \${#OLD_MATCHES[@]} -eq 1 ]]; then
-            FILE="\${OLD_MATCHES[0]}"
+          if [[ ${#OLD_MATCHES[@]} -eq 1 ]]; then
+            FILE="${OLD_MATCHES[0]}"
             python3 - "$FILE" "$OLD" "$NEW" <<'PY'
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
@@ -117,7 +117,7 @@ jobs:
           p.write_text(data.replace(old, new, 1))
           print(f"Patched public artifact URL in {p}")
           PY
-          elif [[ \${#OLD_MATCHES[@]} -eq 0 ]] && grep -rlF --include='*.bzl' "$NEW" kernel >/dev/null; then
+          elif [[ ${#OLD_MATCHES[@]} -eq 0 ]] && grep -rlF --include='*.bzl' "$NEW" kernel >/dev/null; then
             echo "Public CI artifact endpoint already present."
           else
             echo "Cannot safely determine the GKI artifact URL patch target." >&2
@@ -137,12 +137,12 @@ jobs:
           set -Eeuo pipefail
           mkdir -p build-report
           mapfile -t IMAGES < <(find kernel/out -type f -path '*/dist/Image' -print)
-          if [[ \${#IMAGES[@]} -ne 1 ]]; then
-            echo "Expected one dist/Image; found \${#IMAGES[@]}" >&2
+          if [[ ${#IMAGES[@]} -ne 1 ]]; then
+            echo "Expected one dist/Image; found ${#IMAGES[@]}" >&2
             find kernel/out -type f -path '*/dist/*' -printf '%p %s bytes\n' | sort > build-report/dist-candidates.txt
             exit 1
           fi
-          DIST="$(dirname "\${IMAGES[0]}")"
+          DIST="$(dirname "${IMAGES[0]}")"
           echo "dist=$DIST" | tee build-report/dist-location.txt
           for file in Image boot.img vendor_kernel_boot.img dtbo.img vendor_dlkm.img system_dlkm.img vendor_kernel_boot.modules.load vendor_dlkm.modules.load system_dlkm.modules.load; do
             test -s "$DIST/$file"
@@ -202,7 +202,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-cp4a-linux-6.1.172-kernel-\${{ github.sha }}
+          name: tangorpro-cp4a-linux-6.1.172-kernel-${{ github.sha }}
           path: |
             kernel/out/**/dist/**
             build-report/**
@@ -220,7 +220,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-cp4a-kernel-diagnostics-\${{ github.run_id }}
+          name: tangorpro-cp4a-kernel-diagnostics-${{ github.run_id }}
           path: |
             kernel-build.log
             build-report/**
