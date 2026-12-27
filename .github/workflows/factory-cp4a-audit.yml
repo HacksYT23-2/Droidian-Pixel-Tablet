@@ -1,0 +1,198 @@
+name: Audit current TangorPro CP4A factory baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [bringup/tangorpro-android17-port]
+    paths:
+      - ".github/workflows/factory-cp4a-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tangorpro-cp4a-factory-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Verify CP4A factory archive, split boot chain and stock module ABI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      FACTORY_URL: https://dl.google.com/dl/android/aosp/tangorpro-cp4a.261205.008.b2-factory-0b18094c.zip
+      FACTORY_SHA256: 0b18094cabd834f3ef9b346425b52f666d608fa03ac7a681f480f7a62d31fc36
+      FACTORY_ZIP: /tmp/tangorpro-cp4a-factory.zip
+    steps:
+      - name: Free runner disk and install audit tools
+        run: |
+          set -Eeuo pipefail
+          sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils lz4 cpio unzip file
+          df -h /
+
+      - name: Download official factory URL candidate and verify published hash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p report
+          curl --fail --location --retry 5 --retry-all-errors --continue-at - "$FACTORY_URL" -o "$FACTORY_ZIP"
+          echo "$FACTORY_SHA256  $FACTORY_ZIP" | sha256sum --check --strict
+          {
+            echo "factory_url=$FACTORY_URL"
+            echo "factory_sha256_expected=$FACTORY_SHA256"
+            echo "factory_sha256_actual=$(sha256sum "$FACTORY_ZIP" | awk '{print $1}')"
+            stat -c 'factory_zip_bytes=%s' "$FACTORY_ZIP"
+          } | tee report/factory-download.txt
+
+      - name: Inventory archive and extract boot/DLKM inputs to temporary storage
+        run: |
+          set -Eeuo pipefail
+          unzip -Z1 "$FACTORY_ZIP" > report/outer-archive-files.txt
+          IMAGE_MEMBER="$(grep -E '(^|/)image-tangorpro-[^/]+[.]zip$' report/outer-archive-files.txt | head -n1)"
+          test -n "$IMAGE_MEMBER"
+          echo "inner_image_archive=$IMAGE_MEMBER" | tee report/archive-selection.txt
+          unzip -p "$FACTORY_ZIP" "$IMAGE_MEMBER" > /tmp/tangorpro-cp4a-images.zip
+          unzip -Z1 /tmp/tangorpro-cp4a-images.zip > report/inner-archive-files.txt
+          mkdir -p /tmp/tangorpro-cp4a
+          for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img dtbo.img vbmeta.img vbmeta_system.img vbmeta_vendor.img vendor_dlkm.img system_dlkm.img vendor.img; do
+            if grep -Fxq "$image" report/inner-archive-files.txt; then
+              unzip -p /tmp/tangorpro-cp4a-images.zip "$image" > "/tmp/tangorpro-cp4a/$image"
+              stat -c "$image bytes=%s" "/tmp/tangorpro-cp4a/$image" >> report/partition-image-sizes.txt
+              sha256sum "/tmp/tangorpro-cp4a/$image" >> report/partition-image-sha256.txt
+            fi
+          done
+          for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img dtbo.img vbmeta.img vbmeta_system.img vbmeta_vendor.img vendor_dlkm.img system_dlkm.img; do
+            test -s "/tmp/tangorpro-cp4a/$image"
+          done
+          for metadata in android-info.txt fastboot-info.txt; do
+            if grep -Fxq "$metadata" report/inner-archive-files.txt; then
+              unzip -p /tmp/tangorpro-cp4a-images.zip "$metadata" > "report/$metadata"
+            fi
+          done
+          grep -qi 'tangorpro' report/android-info.txt
+          grep -qi 'vendor_kernel_boot' report/android-info.txt
+
+      - name: Inspect Android boot header versions and partition formats
+        run: |
+          set -Eeuo pipefail
+          file /tmp/tangorpro-cp4a/* | tee report/image-file-types.txt
+          python3 - <<'PY'
+          import hashlib, pathlib, struct
+          root = pathlib.Path("/tmp/tangorpro-cp4a")
+          out = []
+          for p in sorted(root.iterdir()):
+              if not p.is_file():
+                  continue
+              b = p.read_bytes()
+              out.append(f"{p.name}: bytes={len(b)} sha256={hashlib.sha256(b).hexdigest()} magic={b[:8]!r}")
+              if b[:8] == b"ANDROID!":
+                  header = struct.unpack_from("<I", b, 40)[0]
+                  kernel = struct.unpack_from("<I", b, 8)[0]
+                  ramdisk = struct.unpack_from("<I", b, 12)[0]
+                  out.append(f"  android_boot_header_version={header} kernel_size={kernel} ramdisk_size={ramdisk}")
+              elif b[:8] == b"VNDRBOOT":
+                  header = struct.unpack_from("<I", b, 8)[0]
+                  page = struct.unpack_from("<I", b, 12)[0]
+                  out.append(f"  vendor_boot_header_version={header} page_size={page}")
+              elif b[:4] == b"AVB0":
+                  out.append("  format=AVB_vbmeta")
+              elif len(b) >= 4 and struct.unpack_from("<I", b, 0)[0] == 0xed26ff3a:
+                  out.append("  format=Android_sparse")
+          pathlib.Path("report/boot-header-report.txt").write_text("\n".join(out) + "\n")
+          PY
+          cat report/boot-header-report.txt
+
+      - name: Unpack stock boot chain and record kernel release
+        run: |
+          set -Eeuo pipefail
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/mkbootimg"
+          for image in boot.img init_boot.img vendor_boot.img vendor_kernel_boot.img; do
+            mkdir -p "report/unpack-$image"
+            python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "/tmp/tangorpro-cp4a/$image" --out "report/unpack-$image" > "report/header-$image.txt"
+          done
+          strings -a report/unpack-boot.img/kernel | grep -oE '6[.]1[.][0-9]+-android[0-9]+-[0-9]+-g[0-9a-f]+-ab[0-9]+' | sort -u | tee report/kernel-release-candidates.txt
+          grep -q '^6[.]1[.]172-android14-11-' report/kernel-release-candidates.txt
+          grep -q 'boot image header version: 4' report/header-boot.img.txt
+          grep -q 'boot image header version: 4' report/header-init_boot.img.txt
+          grep -q 'vendor boot image header version: 4' report/header-vendor_boot.img.txt
+          grep -q 'vendor boot image header version: 4' report/header-vendor_kernel_boot.img.txt
+          file report/unpack-init_boot.img/ramdisk > report/init-boot-ramdisk-type.txt
+          strings -a report/unpack-init_boot.img/ramdisk | grep -Ei 'primary_panel_drv|panel|display' > report/init-boot-panel-properties.txt || true
+
+      - name: Inspect stock DLKM module names, vermagics and module-load configuration
+        run: |
+          set -Eeuo pipefail
+          for part in vendor_dlkm system_dlkm; do
+            image="/tmp/tangorpro-cp4a/$part.img"
+            file "$image" > "report/$part-file-type.txt"
+            mkdir -p "$RUNNER_TEMP/$part" "report/$part-metadata"
+            sudo debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "report/$part-extract.txt" 2>&1
+            sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/$part"
+            find "$RUNNER_TEMP/$part" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort > "report/$part-modules.txt"
+            : > "report/$part-module-vermagic.txt"
+            while IFS= read -r module; do
+              [[ -n "$module" ]] || continue
+              rel="${module#"$RUNNER_TEMP/$part"/}"
+              vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+              printf '%s\t%s\n' "$rel" "$vermagic" >> "report/$part-module-vermagic.txt"
+            done < "report/$part-modules.txt"
+            for metadata_root in "$RUNNER_TEMP/$part/etc" "$RUNNER_TEMP/$part/lib/modules"; do
+              if [[ -d "$metadata_root" ]]; then
+                find "$metadata_root" -type f \( -name '*.cfg' -o -name 'modules.load' -o -name 'modules.blocklist' -o -name 'modules.dep' -o -name 'modules.alias' -o -name 'modules.softdep' \) -print0 |
+                  while IFS= read -r -d '' meta; do
+                    rel="${meta#"$RUNNER_TEMP/$part"/}"
+                    mkdir -p "report/$part-metadata/$(dirname "$rel")"
+                    cp "$meta" "report/$part-metadata/$rel"
+                  done
+              fi
+            done
+            printf '%s_modules=%s\n' "$part" "$(wc -l < "report/$part-modules.txt")" | tee -a report/module-counts.txt
+          done
+          for required in synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+            if grep -q "$required" report/vendor_dlkm-modules.txt report/system_dlkm-modules.txt; then
+              echo "$required=present" >> report/required-stock-modules.txt
+            else
+              echo "$required=not-found" >> report/required-stock-modules.txt
+            fi
+          done
+          grep -q '6.1.172-android14-11-' report/system_dlkm-module-vermagic.txt
+
+      - name: Inspect vendor VINTF and device init configuration
+        run: |
+          set -Eeuo pipefail
+          VENDOR=/tmp/tangorpro-cp4a/vendor.img
+          file "$VENDOR" | tee report/vendor-image-type.txt
+          if file "$VENDOR" | grep -qi 'Android sparse image'; then
+            simg2img "$VENDOR" /tmp/tangorpro-cp4a/vendor.raw.img
+            VENDOR=/tmp/tangorpro-cp4a/vendor.raw.img
+          fi
+          mkdir -p /tmp/tangorpro-vendor
+          for source in /etc/vintf/manifest.xml /etc/vintf/compatibility_matrix.xml /etc/init/init.gs201.rc /etc/init/init.gs201.usb.rc /bin/init.display.sh /build.prop; do
+            name="$(echo "$source" | tr '/' '_')"
+            sudo debugfs -R "dump $source /tmp/tangorpro-vendor/$name" "$VENDOR" >/dev/null 2>&1 || true
+          done
+          sudo chown -R "$USER":"$USER" /tmp/tangorpro-vendor
+          find /tmp/tangorpro-vendor -type f -size +0c -print | sort > report/vendor-config-files.txt
+          grep -RInE 'composer3|wifi|bluetooth|camera|audio|power|touch|display|panel|pogo|dock|usb' /tmp/tangorpro-vendor > report/vendor-hardware-references.txt || true
+          test -s report/vendor-config-files.txt
+
+      - name: Summarize baseline and upload text audit only
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A.261205.008.B2 factory audit"
+            echo "- The candidate URL/hash is checked before inspection."
+            echo "- The kernel must identify as 6.1.172-android14-11."
+            echo "- Stock partition binaries and proprietary module blobs remain only on the temporary runner; the artifact contains audit reports only."
+            echo "- This workflow does not flash, erase, format or modify a device."
+          } >> "$GITHUB_STEP_SUMMARY"
+          find report -type f -print0 | sort -z | xargs -0 sha256sum > report/SHA256SUMS
+      - name: Upload factory metadata audit (no stock binaries)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-261205-008-b2-factory-audit
+          path: report/**
+          if-no-files-found: error
+          retention-days: 30
