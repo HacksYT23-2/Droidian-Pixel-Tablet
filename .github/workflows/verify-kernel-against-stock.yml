@@ -65,7 +65,7 @@ jobs:
           stock_crc_root = factory_root / "stock-module-modversions"
 
           required = [
-              "ufs-exynos-core.ko",
+              "ufs-exynos-gs.ko",
               "ufs-pixel-fips140.ko",
               "synadhd.ko",
               "nvt_touch.ko",
