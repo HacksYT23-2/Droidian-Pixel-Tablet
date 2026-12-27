@@ -11,10 +11,6 @@ on:
         description: "Successful factory-cp4a-audit.yml workflow run ID"
         required: true
         type: string
-  push:
-    branches: [bringup/tangorpro-android17-port]
-    paths:
-      - ".github/workflows/verify-kernel-against-stock.yml"
 
 permissions:
   actions: read
