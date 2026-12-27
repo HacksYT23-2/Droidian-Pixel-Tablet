@@ -11,10 +11,6 @@ on:
         description: "Successful halium-initramfs-generic.yml workflow run ID"
         required: true
         type: string
-  push:
-    branches: [bringup/tangorpro-android17-port]
-    paths:
-      - ".github/workflows/halium-initramfs-cp4a.yml"
       - "scripts/prepare-halium-initramfs.sh"
 
 permissions:
