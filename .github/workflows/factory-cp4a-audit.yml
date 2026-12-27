@@ -141,7 +141,7 @@ jobs:
             fi
             mkdir -p "$RUNNER_TEMP/$part"
             debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "report/$part-extract.txt" 2>&1
-            sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/$part"
+            "$RUNNER_TEMP/$part"
             find "$RUNNER_TEMP/$part" -type f \
               \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) \
               -print | sort > "report/$part-modules.txt"
@@ -182,10 +182,10 @@ jobs:
             mkdir -p "$RUNNER_TEMP/vendor_kernel_boot/$(basename "$fragment")"
             (
               cd "$RUNNER_TEMP/vendor_kernel_boot/$(basename "$fragment")"
-              sudo cpio -idm --quiet --no-absolute-filenames < "$payload"
+              cpio -idm --quiet --no-absolute-filenames < "$payload"
             )
           done
-          sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/vendor_kernel_boot"
+          "$RUNNER_TEMP/vendor_kernel_boot"
           find "$RUNNER_TEMP/vendor_kernel_boot" -type f \
             \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) \
             -print | sort > report/vendor_kernel_boot-modules.txt
@@ -275,9 +275,9 @@ jobs:
             /bin/init.display.sh \
             /build.prop; do
             name="$(echo "$source" | tr '/' '_')"
-            sudo debugfs -R "dump $source /tmp/tangorpro-vendor/$name" "$VENDOR" >/dev/null 2>&1 || true
+            debugfs -R "dump $source /tmp/tangorpro-vendor/$name" "$VENDOR" >/dev/null 2>&1 || true
           done
-          sudo chown -R "$USER":"$USER" /tmp/tangorpro-vendor
+          /tmp/tangorpro-vendor
           find /tmp/tangorpro-vendor -type f -size +0c -print | sort > report/vendor-config-files.txt
           grep -RInE 'composer3|wifi|bluetooth|camera|audio|power|touch|display|panel|pogo|dock|usb' \
             /tmp/tangorpro-vendor > report/vendor-hardware-references.txt || true
