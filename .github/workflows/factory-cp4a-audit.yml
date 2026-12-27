@@ -329,7 +329,7 @@ jobs:
             fi
           done < report/vendor-config-paths.txt
           find report/vendor-configs -type f -print | sort > report/vendor-config-files.txt
-          grep -RInE 'composer3|wifi|wlan|bluetooth|camera|sensor|audio|power|charger|battery|thermal|touch|display|panel|pogo|dock|usb|modprobe|insmod|modules[.]load|firmware' \\
+          grep -RInE 'composer3|wifi|wlan|bluetooth|camera|sensor|audio|power|charger|battery|thermal|touch|display|panel|pogo|dock|usb|modprobe|insmod|modules[.]load|firmware' \
             report/vendor-configs > report/vendor-hardware-references.txt || true
           test -s report/vendor-config-files.txt
 
