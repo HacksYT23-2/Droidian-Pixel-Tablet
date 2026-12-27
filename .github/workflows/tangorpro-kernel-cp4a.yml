@@ -79,7 +79,10 @@ jobs:
       - name: Pin Android Common Kernel to exact 6.1.172 GKI tag
         run: |
           set -Eeuo pipefail
-          git -C kernel/aosp fetch --no-tags origin \
+          # repo-managed projects are not guaranteed to have an "origin" remote.
+          # Use the canonical, independently verified Google kernel/common URL.
+          git -C kernel/aosp remote -v | tee common-kernel-remotes.txt
+          git -C kernel/aosp fetch --no-tags https://android.googlesource.com/kernel/common \
             "refs/tags/$KERNEL_COMMON_TAG:refs/tags/$KERNEL_COMMON_TAG"
           git -C kernel/aosp checkout --detach "$KERNEL_COMMON_TAG"
           ACTUAL_COMMON_SHA="$(git -C kernel/aosp rev-parse HEAD)"
