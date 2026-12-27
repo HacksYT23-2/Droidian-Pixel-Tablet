@@ -7,10 +7,6 @@ on:
         description: "Successful rootfs-build run ID to validate"
         required: true
         type: string
-  push:
-    branches: [bringup/tangorpro-android17-port]
-    paths:
-      - ".github/workflows/validate-rootfs.yml"
 
 permissions:
   actions: read
