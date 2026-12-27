@@ -18,6 +18,16 @@ on:
         description: "Size the inner rootfs.img is grown to (GiB), as setup.sh does"
         required: true
         default: "8"
+  workflow_call:
+    inputs:
+      rootfs_run_id:
+        description: "Successful rootfs-build run ID that produced the rootfs artifact"
+        required: true
+        type: string
+      rootfs_size_gib:
+        description: "Size the inner rootfs.img is grown to (GiB), as setup.sh does"
+        required: true
+        default: "8"
 
 permissions:
   actions: read
