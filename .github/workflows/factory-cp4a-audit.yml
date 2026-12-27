@@ -29,7 +29,7 @@ jobs:
           set -Eeuo pipefail
           sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet /opt/ghc /usr/local/share/boost
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils lz4 cpio unzip file xz-utils
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils lz4 cpio unzip file xz-utils zstd
           df -h /
 
       - name: Download official factory URL candidate and verify published hash
@@ -190,12 +190,66 @@ jobs:
           printf 'vendor_kernel_boot_modules=%s\n' "$(wc -l < report/vendor_kernel_boot-modules.txt)" | tee -a report/module-counts.txt
 
           cat report/vendor_dlkm-module-vermagic.txt report/system_dlkm-module-vermagic.txt report/vendor_kernel_boot-module-vermagic.txt > report/stock-module-vermagic.tsv
+
+          # Export symbol CRC tables for selected boot-critical vendor modules.
+          # The proprietary .ko files remain in the temporary runner directory;
+          # only symbol names and CRC values are retained in the artifact.
+          mkdir -p report/stock-module-modversions
+          : > report/required-stock-modules.txt
+          : > report/stock-module-modversions/index.tsv
           for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
-            if grep -q "$required" report/stock-module-vermagic.tsv; then
-              echo "$required=present" >> report/required-stock-modules.txt
-            else
-              echo "$required=not-found" >> report/required-stock-modules.txt
+            matches=()
+            for root in "$RUNNER_TEMP/vendor_dlkm" "$RUNNER_TEMP/system_dlkm" "$RUNNER_TEMP/vendor_kernel_boot"; do
+              while IFS= read -r match; do
+                matches+=("$match")
+              done < <(
+                {
+                  find "$root" -type f -name "$required" -print
+                  find "$root" -type f -name "$required.xz" -print
+                  find "$root" -type f -name "$required.zst" -print
+                } | sort
+              )
+            done
+            if [[ ${#matches[@]} -eq 0 ]]; then
+              echo "$required=missing" | tee -a report/required-stock-modules.txt
+              echo "Required stock module not found: $required" >&2
+              exit 1
             fi
+            echo "$required=present" | tee -a report/required-stock-modules.txt
+
+            module_report="report/stock-module-modversions/$required.txt"
+            first=1
+            for module in "${matches[@]}"; do
+              raw_module="$module"
+              temporary_module=""
+              case "$module" in
+                *.ko.xz)
+                  temporary_module="$RUNNER_TEMP/$(basename "${module%.xz}")"
+                  xz -dc "$module" > "$temporary_module"
+                  raw_module="$temporary_module"
+                  ;;
+                *.ko.zst)
+                  temporary_module="$RUNNER_TEMP/$(basename "${module%.zst}")"
+                  zstd -q -d -c "$module" > "$temporary_module"
+                  raw_module="$temporary_module"
+                  ;;
+              esac
+              crc_file="$RUNNER_TEMP/stock-module-modversions.txt"
+              modprobe --dump-modversions "$raw_module" | LC_ALL=C sort -k2,2 > "$crc_file"
+              test -s "$crc_file" || {
+                echo "No symbol CRCs could be read from stock module: $module" >&2
+                exit 1
+              }
+              if [[ "$first" -eq 1 ]]; then
+                cp "$crc_file" "$module_report"
+                first=0
+              elif ! cmp -s "$crc_file" "$module_report"; then
+                echo "Stock copies of $required have different symbol CRC tables." >&2
+                exit 1
+              fi
+              [[ -z "$temporary_module" ]] || rm -f "$temporary_module"
+            done
+            printf '%s\t%s\n' "$required" "${#matches[@]}" >> report/stock-module-modversions/index.tsv
           done
           grep -q '6.1.172-android14-11-' report/system_dlkm-module-vermagic.txt
 
