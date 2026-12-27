@@ -7,11 +7,6 @@ name: Build TangorPro CP4A port components
 on:
   workflow_dispatch:
     inputs:
-      kernel_common_tag:
-        description: "Pinned Google Android Common Kernel tag"
-        required: true
-        default: android14-6.1.172_r00
-        type: string
       rootfs_size_gib:
         description: "Size of inner rootfs.img in GiB"
         required: true
@@ -34,7 +29,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       REF: ${{ github.ref_name }}
-      KERNEL_COMMON_TAG: ${{ inputs.kernel_common_tag }}
       ROOTFS_SIZE_GIB: ${{ inputs.rootfs_size_gib }}
     steps:
       - name: Confirm GitHub CLI and dispatch component workflows
@@ -60,7 +54,7 @@ jobs:
             echo "$run_id"
           }
 
-          KERNEL_ID="$(dispatch tangorpro-kernel-cp4a.yml -f "kernel_common_tag=$KERNEL_COMMON_TAG")"
+          KERNEL_ID="$(dispatch tangorpro-kernel-cp4a.yml)"
           FACTORY_ID="$(dispatch factory-cp4a-audit.yml)"
           INITRAMFS_ID="$(dispatch halium-initramfs-generic.yml)"
           ROOTFS_ID="$(dispatch rootfs-build.yml)"
@@ -100,6 +94,11 @@ jobs:
           done
           [[ "$failures" -eq 0 ]] || exit 1
 
+          VERIFY_ID="$(dispatch verify-kernel-against-stock.yml \
+            -f "kernel_run_id=$KERNEL_ID" -f "factory_run_id=$FACTORY_ID")"
+          echo "- Exact stock module ABI gate: https://github.com/$GH_REPO/actions/runs/$VERIFY_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run watch "$VERIFY_ID" --exit-status --interval 30
+
           USERDATA_ID="$(dispatch rootfs-fastboot-userdata.yml \
             -f "rootfs_run_id=$ROOTFS_ID" -f "rootfs_size_gib=$ROOTFS_SIZE_GIB")"
           echo "- Sparse userdata container: https://github.com/$GH_REPO/actions/runs/$USERDATA_ID" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -108,8 +107,8 @@ jobs:
           {
             echo
             echo "## Component build set complete"
-            echo "All dispatched component jobs passed and uploaded their own artifacts."
-            echo "This is not yet a complete bootable/flashable image: no device adaptation, matched boot-chain repack, AVB verification plan, partition-size gate or physical-device test has passed."
+            echo "All dispatched component jobs passed, and the exact boot-critical module ABI comparison passed against CP4A factory stock."
+            echo "This is not yet a complete bootable/flashable image: the adaptation package is only a skeleton; no matched boot-chain repack, AVB verification plan, partition-size gate or physical-device test has passed."
             echo "The generic Phosh rootfs, generic Halium initramfs and generated adaptation skeleton must not be described as a working TangorPro port."
             echo "No flash, erase, format, or slot-change command was executed."
           } >> "$GITHUB_STEP_SUMMARY"
