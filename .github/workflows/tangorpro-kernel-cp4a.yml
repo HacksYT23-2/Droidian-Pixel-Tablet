@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tangorpro-kernel-cp4a-ownership-v2
+  group: tangorpro-kernel-cp4a-ownership-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
