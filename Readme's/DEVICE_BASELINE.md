@@ -1,62 +1,100 @@
-# TangorPro factory image baseline
+# Google Pixel Tablet (TangorPro): audited CP1A baseline
 
-## Requested factory package
+**Primary engineering target:** Android 16 factory build `CP1A.260505.005`.
 
-- Device: Google Pixel Tablet, codename `tangorpro`
+## Device and factory provenance
+
+- Device codename: `tangorpro`
+- Product: Google Pixel Tablet
 - SoC: Tensor G2 / GS201
 - Architecture: arm64
-- Factory package: `tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip`
-- Official download: https://dl.google.com/dl/android/aosp/tangorpro-cp3a.261005.002.a1-factory-09b4f2ca.zip
-- Google-published SHA-256: `09b4f2ca8cbfe6f82eb5f07b3d87b2f532829ea68ee877fdd7ca4364e7b07df2`
-- Verified downloaded archive size: 3,832,276,946 bytes.
-- Google identifies `CP3A.261005.002.A1` as Android 17.0.0, not Android 16.
+- Official factory ZIP: `tangorpro-cp1a.260505.005-factory-75e3f7d4.zip`
+- Official Google download: https://dl.google.com/dl/android/aosp/tangorpro-cp1a.260505.005-factory-75e3f7d4.zip
+- SHA-256: `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660`
+- Factory package SHA verified by CI run [49914481785](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/49914481785).
+- CP1A is a reference baseline. The physical tablet's current fingerprint and active slot have not been read by this project.
 
-The user reports Android 16 currently installed. The CP3A package is therefore not assumed to match the installed firmware. Do not downgrade the device or mix this factory package's 6.1 modules with Android 13 / 5.10 kernel artifacts.
+## Android and vendor API properties
 
-## Verified boot-chain facts from CP3A
+Extracted from CP1A vendor build properties:
 
-- Kernel release embedded in `boot.img`: `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`.
-- `boot.img`: 67,108,864 bytes; Android boot header v4; kernel 16,637,222 bytes; ramdisk size 0.
-- `init_boot.img`: 8,388,608 bytes; Android boot header v4; ramdisk 2,714,535 bytes.
-- `vendor_boot.img`: 67,108,864 bytes; vendor boot header v4; page size 2048; vendor ramdisk 21,086,222 bytes; bootconfig 77 bytes; DTB size 0.
-- `vendor_kernel_boot.img`: 67,108,864 bytes; vendor boot header v4; page size 2048; vendor ramdisk 5,852,981 bytes; embedded DTB 886,583 bytes; bootconfig size 0.
-- `dtbo.img`: 16,777,216 bytes.
-- `vbmeta.img`: 12,288 bytes.
-- `vbmeta_system.img`: 8,192 bytes.
-- `vbmeta_vendor.img`: 4,096 bytes.
-- `vendor_dlkm.img`: 54,669,312 bytes, ext filesystem image.
-- `system_dlkm.img`: 11,726,848 bytes, ext filesystem image.
+| Property | Value |
+|---|---|
+| `ro.vendor.build.id` | `CP1A.260505.005` |
+| `ro.vendor.build.version.release` | `16` |
+| `ro.vendor.build.version.sdk` | `36` |
+| `ro.product.first_api_level` | `33` |
+| `ro.board.api_level` | `202504` |
+| `ro.board.api_frozen` | `true` |
 
-## Verified stock module audit
+Android 14 QPR3 and later deprecate `ro.vndk.version`. AOSP's vendor API calculation keeps SDK levels below API 35 as their numeric vendor API. For this frozen device, the derived candidate is `min(202504, 33) = 33`. This supports API33 as the Droidian rootfs/GSI selection candidate even though the installed Android framework is SDK36. Confirm `getprop ro.vendor.api_level` on the actual tablet before making a final compatibility claim.
 
-- `vendor_dlkm`: 319 kernel modules.
-  - 59 modules: `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`
-  - 259 modules: `6.1.162-android14-11-gd7a0a08e0e15-ab16261946`
-  - 1 module: `6.1.75-android14-11-g5dc2bc296647-ab11690398`
-- `system_dlkm`: 59 modules, all with vermagic `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`.
-- No stock DLKM module has a 5.10 vermagic.
-- Relevant vendor module names include `synadhd.ko`, `goog_touch_interface.ko`, `nvt_touch.ko`, `gs-panel.ko`, `gs-drm-connector.ko`, and `mali_kbase.ko`.
+References:
+- https://source.android.com/docs/core/architecture/api-flags
+- https://android.googlesource.com/platform/system/core/+/android16-qpr2-release/libvendorsupport/version_props.cpp
+- https://github.com/droidian/porting-guide/discussions/31
 
-This is strong evidence that the CP3A stock kernel and modules are 6.1-based. A 5.10 kernel cannot load these 6.1 modules; do not place them in a 5.10 DLKM image.
+## Kernel baseline
 
-The package's `android-info.txt` requires:
-- board `tangorpro`
-- partition `vendor_kernel_boot`
-- bootloader version `tangorpro-17.0-15902555`
+- Google device source manifest branch: `android-gs-tangorpro-6.1-android16`
+- Stock release: `6.1.145-android14-11-gfa1d6308d1fe-ab14691759`
+- Android Common Kernel tag: `android14-6.1.145_r00`
+- Pinned common-kernel commit: `266f523db5be6cf93b3a2c4f58251dfa65768e35`
+- Expected build-module vermagic family: `6.1.145-android14-11`
 
-Its `fastboot-info.txt` sequence lists boot, init_boot, dtbo, vendor_kernel_boot, pvmfw, vendor_boot, vbmeta, vbmeta_system, vbmeta_vendor, then fastbootd logical partitions system, system_dlkm, system_ext, product, vendor, vendor_dlkm and system_other on the other slot.
+A matching release family is only an initial compatibility gate. The project also compares selected module symbol CRCs. Neither proves physical boot.
 
-The inner factory archive contains separate system, product, vendor, system_ext and system_other images plus a small `super_empty.img`; it does not contain a monolithic `super.img`.
+## Stock partition image sizes
 
-## Audit status
+These are byte sizes observed in the official factory package, not GPT partition capacities.
 
-The official factory ZIP checksum, split boot headers, kernel release, partition image sizes, DLKM filesystems, module paths and module vermagic were verified by GitHub Actions. Artifacts are available in the factory audit workflow; no binaries are committed to git.
+| Image | Factory image bytes |
+|---|---:|
+| `boot.img` | 67,108,864 |
+| `init_boot.img` | 8,388,608 |
+| `vendor_boot.img` | 67,108,864 |
+| `vendor_kernel_boot.img` | 67,108,864 |
+| `dtbo.img` | 16,777,216 |
+| `vendor_dlkm.img` | 54,554,624 |
+| `system_dlkm.img` | 11,714,560 |
+| `vbmeta.img` | 12,288 |
+| `vbmeta_system.img` | 8,192 |
+| `vbmeta_vendor.img` | 4,096 |
 
-## Historical Android 13 baseline
+Do not use these file sizes as fastboot partition capacity limits. GPT capacities and AVB relationships still require a separate audit.
 
-An earlier repository audit referenced a separate Android 13 factory package and Linux 5.10.198. Those old findings are historical only. The exact Android 13 kernel source branch selected for this port is:
-`android-gs-tangorpro-5.10-android13-qpr3`.
+## Stock early storage modules
 
-Do not reuse historical image hashes, module lists, partition sizes or header values as if they describe CP3A.261005.002.A1.
+The CP1A `vendor_kernel_boot` early ramdisk is a flat `/lib/modules/` tree, not a `/lib/modules/<release>/` tree. Its early modules.load includes the stock module names:
+- `fips140.ko`
+- `ufs-exynos-gs.ko`
+- `ufs-pixel-fips140.ko`
 
-No partition writes are authorized by this document.
+This is distinct from other Android/TangorPro builds that may name the UFS core module differently. Do not substitute `ufs-exynos-core.ko` for the CP1A name.
+
+The vendor DLKM module inventory also contains the touch, Mali, Wi-Fi and dock/pogo drivers. Presence in a stock partition is not a test of the driver's availability in Halium or Droidian.
+
+## Display panel selection
+
+Stock `init.display.sh` reads `ro.boot.primary_panel_drv`. That property value was not found in the extracted `init_boot` ramdisk; the actual boot-time property remains unknown. The stock display script contains a fallback value of `panel-samsung-emul` when the property is empty. Do not treat the fallback as proof that this is the active physical panel.
+
+## Feature status
+
+All hardware rows below remain **Untested** under Droidian on the physical tablet.
+
+| Feature | Status |
+|---|---|
+| Display | Untested |
+| Touch | Untested |
+| GPU | Untested |
+| Wi-Fi | Untested |
+| Bluetooth | Untested |
+| Audio | Untested |
+| Charging / power | Untested |
+| Sensors | Untested |
+| Cameras | Untested |
+| USB | Untested |
+| Suspend / resume | Untested |
+| Dock / pogo | Untested |
+
+No feature is marked Working or Broken without a Droidian runtime log or a physical-device test.
