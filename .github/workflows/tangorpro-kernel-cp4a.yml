@@ -109,7 +109,7 @@ jobs:
           set -Eeuo pipefail
           COMMON_URL="https://android.googlesource.com/kernel/common"
           echo "fetching_common_from=$COMMON_URL" | tee common-fetch-source.txt
-          git -C kernel/aosp fetch --no-tags "$COMMON_URL" \
+          git -C kernel/aosp fetch --depth=1 --no-tags "$COMMON_URL" \
             "refs/tags/$KERNEL_COMMON_TAG:refs/tags/$KERNEL_COMMON_TAG"
           git -C kernel/aosp checkout --detach "$KERNEL_COMMON_TAG"
           ACTUAL_COMMON_SHA="$(git -C kernel/aosp rev-parse HEAD)"
