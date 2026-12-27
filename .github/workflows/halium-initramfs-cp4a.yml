@@ -1,0 +1,172 @@
+name: Integrate CP4A early storage modules into Halium initramfs
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: "Successful tangorpro-kernel-cp4a.yml workflow run ID"
+        required: true
+        type: string
+      initramfs_run_id:
+        description: "Successful halium-initramfs-generic.yml workflow run ID"
+        required: true
+        type: string
+  push:
+    branches: [bringup/tangorpro-android17-port]
+    paths:
+      - ".github/workflows/halium-initramfs-cp4a.yml"
+      - "scripts/prepare-halium-initramfs.sh"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  integrate:
+    name: Build Halium initramfs with kernel-matched early UFS modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout port helper scripts
+        uses: actions/checkout@v4
+
+      - name: Download kernel outputs from exact build run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tangorpro-cp4a-linux-6.1.172-kernel-*
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.kernel_run_id }}
+          path: kernel-artifact
+
+      - name: Download generic Halium initramfs from exact build run
+        uses: actions/download-artifact@v4
+        with:
+          name: tangorpro-cp4a-halium-generic-initramfs-arm64
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.initramfs_run_id }}
+          path: initramfs-artifact
+
+      - name: Install boot image and initramfs tools
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lz4 cpio kmod gzip file python3 xz-utils
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/mkbootimg"
+
+      - name: Unpack vendor_kernel_boot and select the early ramdisk containing UFS
+        run: |
+          set -Eeuo pipefail
+          mkdir -p report out
+          mapfile -t DIST_DIRS < <(find kernel-artifact -type f -path '*/dist/vendor_kernel_boot.img' -printf '%h\n' | sort -u)
+          if [[ \${#DIST_DIRS[@]} -ne 1 ]]; then
+            echo "Expected exactly one kernel dist directory; found \${#DIST_DIRS[@]}" >&2
+            find kernel-artifact -type f -path '*/dist/*' -printf '%p %s bytes\n' | sort > report/kernel-artifact-inventory.txt
+            exit 1
+          fi
+          DIST="\${DIST_DIRS[0]}"
+          for file in Image vendor_kernel_boot.img vendor_kernel_boot.modules.load; do
+            test -s "$DIST/$file"
+          done
+          strings -a "$DIST/Image" | grep -m1 '^Linux version [0-9]' | tee report/kernel-release-line.txt
+          KERNEL_RELEASE="$(sed -E 's/^Linux version ([^ ]+).*/\1/' report/kernel-release-line.txt)"
+          test -n "$KERNEL_RELEASE"
+          printf 'kernel_release=%s\n' "$KERNEL_RELEASE" | tee report/kernel-release.txt
+
+          grep -q 'ufs-exynos-core[.]ko' "$DIST/vendor_kernel_boot.modules.load"
+          grep -q 'ufs-pixel-fips140[.]ko' "$DIST/vendor_kernel_boot.modules.load"
+          cp "$DIST/vendor_kernel_boot.modules.load" report/vendor_kernel_boot.modules.load
+          python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img "$DIST/vendor_kernel_boot.img" --out report/vendor-kernel-boot-unpacked > report/vendor-kernel-boot-header.txt
+          file report/vendor-kernel-boot-unpacked/vendor_ramdisk* | tee report/vendor-ramdisk-file-types.txt
+
+          selected=""
+          shopt -s nullglob
+          for fragment in report/vendor-kernel-boot-unpacked/vendor_ramdisk*; do
+            [[ -s "$fragment" ]] || continue
+            type="$(file -b "$fragment")"
+            payload="$RUNNER_TEMP/$(basename "$fragment").cpio"
+            if grep -qi 'LZ4' <<< "$type"; then
+              lz4 -dc "$fragment" > "$payload"
+            elif grep -qi 'gzip compressed' <<< "$type"; then
+              gzip -dc "$fragment" > "$payload"
+            elif grep -qi 'XZ compressed' <<< "$type"; then
+              xz -dc "$fragment" > "$payload"
+            else
+              cp "$fragment" "$payload"
+            fi
+            if cpio -it < "$payload" 2>/dev/null | grep -q 'ufs-exynos-core[.]ko'; then
+              if cpio -it < "$payload" 2>/dev/null | grep -q 'ufs-pixel-fips140[.]ko'; then
+                selected="$fragment"
+                cp "$payload" report/selected-early-vendor-ramdisk.cpio
+                break
+              fi
+            fi
+          done
+          [[ -n "$selected" ]] || {
+            echo "No vendor_kernel_boot ramdisk fragment contains both UFS core and Pixel FIPS modules." >&2
+            exit 1
+          }
+          echo "selected_early_ramdisk=$selected" | tee report/selected-early-ramdisk.txt
+          sha256sum "$selected" report/selected-early-vendor-ramdisk.cpio > report/early-ramdisk-SHA256SUMS
+
+      - name: Integrate and verify early kernel modules
+        run: |
+          set -Eeuo pipefail
+          INITRAMFS="$(find initramfs-artifact -type f -name halium-initramfs.img -print -quit)"
+          test -s "$INITRAMFS"
+          file "$INITRAMFS" | tee report/generic-initramfs-file-type.txt
+          gzip -t "$INITRAMFS"
+          bash scripts/prepare-halium-initramfs.sh \
+            "$INITRAMFS" \
+            "$(sed -E 's/^selected_early_ramdisk=//' report/selected-early-ramdisk.txt)" \
+            report/vendor_kernel_boot.modules.load \
+            "$(sed -E 's/^kernel_release=//' report/kernel-release.txt)" \
+            out/halium-initramfs-cp4a.img \
+            2>&1 | tee report/initramfs-module-audit.txt
+          gzip -t out/halium-initramfs-cp4a.img
+          test -s out/halium-initramfs-cp4a.img.module-vermagic.tsv
+          grep -q '^result=PASS$' report/initramfs-module-audit.txt
+          grep -q 'ufs-exynos-core[.]ko' report/initramfs-module-audit.txt
+          grep -q 'ufs-pixel-fips140[.]ko' report/vendor_kernel_boot.modules.load
+          sha256sum out/halium-initramfs-cp4a.img out/halium-initramfs-cp4a.img.module-vermagic.tsv > out/SHA256SUMS
+          {
+            echo "kernel_release=$(sed -E 's/^kernel_release=//' report/kernel-release.txt)"
+            echo "early_module_count=$(grep -c $'\t' out/halium-initramfs-cp4a.img.module-vermagic.tsv)"
+            echo "ufs_core=present"
+            echo "ufs_pixel_fips140=present"
+            echo "kmi_check=PASS"
+            echo "initramfs_status=BUILT"
+          } | tee report/final-status.txt
+
+      - name: Upload CP4A Halium initramfs artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-halium-initramfs-with-early-modules-${{ github.run_id }}
+          path: |
+            out/**
+            report/**
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-halium-initramfs-diagnostics-${{ github.run_id }}
+          path: report/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize result
+        if: always()
+        run: |
+          {
+            echo "## CP4A Halium initramfs integration"
+            echo "- Early UFS modules are copied only from the built kernel's own vendor_kernel_boot image."
+            echo "- Module KMI is checked against the source-built kernel KMI before an artifact is emitted."
+            echo "- A successful initramfs build is not proof that the boot chain or tablet boots."
+            echo "- No device partitions are written."
+          } >> "$GITHUB_STEP_SUMMARY"
