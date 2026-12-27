@@ -141,7 +141,6 @@ jobs:
             fi
             mkdir -p "$RUNNER_TEMP/$part"
             debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "report/$part-extract.txt" 2>&1
-            "$RUNNER_TEMP/$part"
             find "$RUNNER_TEMP/$part" -type f \
               \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) \
               -print | sort > "report/$part-modules.txt"
