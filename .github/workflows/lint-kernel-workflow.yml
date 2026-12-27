@@ -1,27 +1,48 @@
-name: Lint TangorPro kernel workflow
+name: Lint TangorPro port workflows and helper scripts
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - ownership/tangorpro-full-port
     paths:
-      - ".github/workflows/tangorpro-build.yml"
-      - ".github/workflows/lint-kernel-workflow.yml"
-      - ".github/workflows/candidate-images.yml"
-      - ".github/workflows/vendor-adaptation-analysis.yml"
-      - ".github/workflows/rootfs-installer-inspect.yml"
-      - ".github/workflows/halium-initramfs-build.yml"
+      - ".github/workflows/**"
+      - "scripts/**"
+      - "configs/**"
+      - "droidian/**"
 
 permissions:
   contents: read
 
 jobs:
-  actionlint:
+  quality:
+    name: Validate workflow syntax and shell helpers
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install actionlint
+
+      - name: Install actionlint and ShellCheck
         run: |
-          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash -s -- latest
-      - name: Validate workflow syntax and expressions
-        run: ./actionlint -color .github/workflows/tangorpro-build.yml .github/workflows/candidate-images.yml .github/workflows/vendor-adaptation-analysis.yml .github/workflows/halium-initramfs-build.yml .github/workflows/adaptation-template.yml .github/workflows/rootfs-installer-inspect.yml
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+          curl --fail --show-error --silent --location \
+            https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash \
+            | bash -s -- latest
+
+      - name: Validate every repository workflow
+        run: |
+          set -Eeuo pipefail
+          ./actionlint -color .github/workflows/*.yml
+
+      - name: Validate Bash syntax and ShellCheck errors
+        run: |
+          set -Eeuo pipefail
+          mapfile -t scripts < <(find scripts -maxdepth 1 -type f -name '*.sh' -print | sort)
+          if [[ ${#scripts[@]} -eq 0 ]]; then
+            echo "No shell scripts found."
+            exit 1
+          fi
+          bash -n "${scripts[@]}"
+          shellcheck --severity=error "${scripts[@]}"
