@@ -285,3 +285,25 @@ Feature matrix: display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors,
 7. Request physical tablet tests only after a candidate image is coherent and accompanied by an exact matching factory backup/restore plan.
 
 The Android build installed on the physical tablet remains unconfirmed. The CP1A reference is the right primary engineering branch given the previously reported Android 16 installation, but it must not be labelled a flash target until the actual `ro.build.fingerprint`, active slot and factory package on the tablet are checked.
+
+
+## CP1A vendor API / rootfs compatibility assessment (2026-12-27)
+
+The question of whether the existing API33 Phosh rootfs is mismatched to Android16 was investigated against the official CP1A vendor properties and AOSP's current vendor API calculation. The earlier suspicion that Android16 SDK36 automatically required a matching API36 rootfs was incorrect.
+
+The CP1A vendor build.prop contains:
+- `ro.product.first_api_level=33`
+- `ro.board.api_level=202504`
+- `ro.board.api_frozen=true`
+- `ro.vendor.build.version.sdk=36`
+
+AOSP documents that `ro.vndk.version` is deprecated after Android 14 QPR3 and that newer systems use vendor API properties. Its Android16 vendor API implementation converts SDK API levels below 35 to the same numeric vendor API. Thus first API 33 converts to vendor API 33; with a frozen board API of 202504, the formula yields `min(202504, 33)=33`. The repo's API33 rootfs is therefore the correct **source-backed rootfs API candidate** for this frozen vendor interface, despite the active Android16 framework. See:
+- AOSP vendor API calculation: <https://source.android.com/docs/core/architecture/api-flags>
+- Android16 conversion implementation: <https://android.googlesource.com/platform/system/core/+/android16-qpr2-release/libvendorsupport/version_props.cpp>
+- Droidian's legacy API-rootfs selection rule: <https://github.com/droidian/porting-guide/discussions/31>
+
+This is not a runtime compatibility test. Confirm `getprop ro.vendor.api_level` on the physical device and still validate the exact Halium/GSI image on this kernel. Do not change the rootfs to API36 based only on the Android framework SDK level.
+
+The stock display script checks `ro.boot.primary_panel_drv`. Inspection of the extracted CP1A init_boot ramdisk did not find that property value there. The stock script's explicit fallback is `panel-samsung-emul`. This fallback is source evidence only; the actual boot-time property, panel selection and working display under Droidian remain untested.
+
+The new stock-reference audit script records the AOSP-derived vendor API and the stock panel fallback without inventing a runtime panel value.
