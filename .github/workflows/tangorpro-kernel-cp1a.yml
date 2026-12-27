@@ -265,7 +265,7 @@ jobs:
           # Only the symbol/CRC text is uploaded; module binaries stay on runner.
           mkdir -p build-report/module-modversions
           : > build-report/module-modversions/index.tsv
-          crc_modules=(ufs-exynos-core ufs-pixel-fips140 synadhd nvt_touch goog_touch_interface mali_kbase)
+          crc_modules=(fips140 ufs-exynos-gs ufs-pixel-fips140 synadhd nvt_touch goog_touch_interface mali_kbase)
           for module in "${crc_modules[@]}"; do
             mapfile -t matches < <(find kernel/out -type f -name "${module}.ko" -print | sort)
             if [[ ${#matches[@]} -ne 1 ]]; then
