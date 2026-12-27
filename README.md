@@ -1,56 +1,73 @@
 # Droidian on Google Pixel Tablet (TangorPro)
 
-Experimental Halium 13 / Droidian Phosh port for the Google Pixel Tablet
+Experimental Halium 13 / Droidian Phosh port for Google's Pixel Tablet
 (`tangorpro`, Tensor G2 / GS201, arm64).
 
-## Active development
+## Primary target: Android 16 CP1A
 
-- Branch: `ownership/tangorpro-full-port`
-- Current verified factory audit target: CP4A.261205.008.B2, Android 17.0.0
-- Factory kernel release: 6.1.172 Android 14 GKI line
-- Google TangorPro device source branch: `android-gs-tangorpro-6.1-android16`
-- GKI core experiment: `android14-6.1.172_r00`
-- Userspace plan: Droidian Phosh + Halium 13 / Android API 33 GSI
+- Development branch: `ownership/tangorpro-full-port`
+- Verified reference factory build: `CP1A.260505.005`, Android 16.0.0
+- Official factory ZIP: `tangorpro-cp1a.260505.005-factory-75e3f7d4.zip`
+- Verified factory SHA-256: `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660`
+- Stock kernel release: `6.1.145-android14-11-gfa1d6308d1fe-ab14691759`
+- Google TangorPro kernel manifest branch: `android-gs-tangorpro-6.1-android16`
+- Android Common Kernel GKI tag: `android14-6.1.145_r00`
+- Userspace plan: Droidian Phosh, Halium initramfs and Android API 33 GSI
 
-The CP4A factory image is a verified reference target in CI. It is **not assumed to match the Android build currently installed on any particular tablet**. Confirm the device build before considering a flash.
+The CP1A factory package and checksum were downloaded from Google's official AOSP host and verified in CI. This is a reference baseline, not proof that the physical tablet currently runs CP1A. The repo also retains a CP4A Android 17 / 6.1.172 pipeline as a secondary target. Do not mix CP1A and CP4A kernel modules, boot images, factory blobs or AVB metadata.
 
-## Build workflow
+## Run the Android 16 build
 
-The ownership branch is configured to run **Build TangorPro CP4A port components** after relevant source/workflow changes. It orchestrates:
+Open [GitHub Actions](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions) and run **Build TangorPro Android 16 CP1A port components** on `ownership/tangorpro-full-port`.
 
-1. CP4A factory image and module audit
-2. TangorPro device-tree / Android Common Kernel build
-3. Generic Halium initramfs build
-4. Generic Droidian Phosh/API33 rootfs build
-5. Official Droidian adaptation-package skeleton build
-6. Stock module-vermagic comparison using exact child run IDs
-7. Phosh rootfs/GSI validation and generic recovery-installer inspection
-8. Sparse userdata-container build
+The parent run orchestrates the following reusable workflows under one Actions run ID:
 
-Open the [GitHub Actions runs](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions) to inspect current jobs, logs and downloadable artifacts. Each output is only as trustworthy as its own successful validation report. Failed jobs must be diagnosed from their logs before source changes are considered complete.
+1. CP1A.260505.005 factory audit, boot chain and stock module inspection.
+2. TangorPro 6.1.145 device-tree / Android Common Kernel build.
+3. Generic Halium ARM64 initramfs.
+4. Generic Droidian Phosh / API 33 rootfs.
+5. Generated Droidian TangorPro adaptation-package skeleton.
+6. Built-vs-stock module vermagic and selected symbol-CRC comparison.
+7. Phosh rootfs and embedded GSI validation.
+8. Generic recovery installer inspection.
+9. Sparse ext4 userdata container generation.
+10. CP1A early UFS/FIPS module integration into the Halium initramfs.
 
-## Current limitations
+A green workflow means only that its individual CI gates passed. Downloadable outputs are separate artifacts; they are not automatically a coherent set of flashable Android partitions.
 
-**This repository does not yet contain a bootable or flashable TangorPro Droidian image.**
+## Port status
 
-The generic rootfs and generic Halium initramfs are separate inputs, not a fully integrated device image. The generated Droidian adaptation package is a skeleton, not working hardware configuration. The CP4A kernel job has not yet completed compilation on the ownership branch.
+**There is not yet a complete bootable or flashable TangorPro Droidian image.**
 
-Before a device image can be assembled, the project still needs a matching kernel/module ABI, verified early storage-driver integration, real device init/fstab/udev/firmware and service configuration, exact boot-chain repacking, AVB/vbmeta and partition-capacity checks, and physical-device validation.
+The adaptation package is still a generated skeleton. The kernel and boot-critical modules must compile, pass CP1A stock compatibility checks and be integrated into a correctly built initramfs. Device-specific init/fstab/udev/firmware/service setup remains to be implemented from the audited factory data. A boot-chain packager still needs to validate Android header versions, exact partition capacities, AVB/vbmeta and rollback behavior.
 
-## Feature status
+No physical boot test has been performed. The following features therefore remain **Untested** under Droidian on the tablet:
 
-No feature has been demonstrated working under Droidian on the physical tablet. Current status is **Untested** for display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors, cameras, USB, suspend/resume and dock. Do not interpret stock Android driver presence or a successful kernel compile as evidence of a working Droidian feature.
+- Display and GPU
+- Touch
+- Wi-Fi and Bluetooth
+- Audio
+- Charging and power management
+- Sensors
+- Cameras
+- USB
+- Suspend/resume
+- Dock
 
-## Safety
+A kernel module appearing in a stock image or a successful kernel build does not demonstrate that its feature works under Droidian.
 
-No flash, erase, userdata-format or slot-change command has been run. Do not flash artifacts from this repository as a finished ROM. Any future flash plan must identify the tablet's exact installed build and active slot, verify every partition and AVB detail against its matching official factory package, include off-device backups and tested stock restore files, and be reviewed before any device write.
+## Flash safety
 
-## Repository layout
+No flash, erase, userdata-format or slot-change command has been run. Do not flash any artifact from this repository as a finished ROM.
 
-- `.github/workflows/`: factory audits, kernel, rootfs, initramfs, validation and orchestration
-- `scripts/`: kernel build and initramfs integration helpers
-- `configs/`: stock snapshots and kernel build/config fragments
-- `droidian/`: Halium/Droidian kernel fragment
-- `Readme's/`: device baseline, kernel audit and port plan
-- `NOTES.md`: detailed historical research and build notes
-- `STATUS.md`: current evidence-based status, feature matrix and next gates
+Before any future flash plan, the exact installed Android build, active slot and fastboot/fastbootd availability must be confirmed on the tablet. Every changed partition must be matched against the same official factory package, backed up off-device, and have tested stock restoration instructions. The exact AVB/vbmeta chain and target partition capacities must be verified first. Nothing in this README is a flashing guide.
+
+## Repository map
+
+- `.github/workflows/`: factory audits, kernel builds, initramfs, rootfs, ABI checks, validation and orchestration
+- `scripts/`: Google kernel sync/build and early Halium module integration
+- `configs/`: kernel config fragments and stock configuration snapshots
+- `droidian/`: Droidian/Halium device config
+- `Readme's/`: device baseline, kernel audit and porting research
+- `NOTES.md`: detailed historical research and technical findings
+- `STATUS.md`: latest evidence, CI runs, feature matrix and remaining gates
