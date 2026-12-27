@@ -29,7 +29,7 @@ jobs:
           set -Eeuo pipefail
           sudo rm -rf /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL /usr/share/dotnet /opt/ghc /usr/local/share/boost
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils lz4 cpio unzip file
+          sudo apt-get install -y --no-install-recommends e2fsprogs kmod android-sdk-libsparse-utils lz4 cpio unzip file xz-utils
           df -h /
 
       - name: Download official factory URL candidate and verify published hash
@@ -126,6 +126,10 @@ jobs:
           for part in vendor_dlkm system_dlkm; do
             image="/tmp/tangorpro-cp4a/$part.img"
             file "$image" > "report/$part-file-type.txt"
+            if file "$image" | grep -qi 'Android sparse image'; then
+              simg2img "$image" "/tmp/tangorpro-cp4a/$part.raw.img"
+              image="/tmp/tangorpro-cp4a/$part.raw.img"
+            fi
             mkdir -p "$RUNNER_TEMP/$part" "report/$part-metadata"
             sudo debugfs -R "rdump / $RUNNER_TEMP/$part" "$image" > "report/$part-extract.txt" 2>&1
             sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/$part"
@@ -149,8 +153,45 @@ jobs:
             done
             printf '%s_modules=%s\n' "$part" "$(wc -l < "report/$part-modules.txt")" | tee -a report/module-counts.txt
           done
-          for required in synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
-            if grep -q "$required" report/vendor_dlkm-modules.txt report/system_dlkm-modules.txt; then
+
+          # The early UFS/storage modules are carried in vendor_kernel_boot's
+          # vendor ramdisk, not in vendor_dlkm/system_dlkm. Extract each cpio
+          # payload and inventory its module ABI independently.
+          mkdir -p "$RUNNER_TEMP/vendor_kernel_boot"
+          : > report/vendor_kernel_boot-modules.txt
+          : > report/vendor_kernel_boot-module-vermagic.txt
+          shopt -s nullglob
+          for fragment in report/unpack-vendor_kernel_boot.img/vendor_ramdisk*; do
+            [[ -s "$fragment" ]] || continue
+            fragment_name="$(basename "$fragment")"
+            fragment_type="$(file -b "$fragment")"
+            payload="$RUNNER_TEMP/$fragment_name.cpio"
+            if grep -qi 'LZ4' <<< "$fragment_type"; then
+              lz4 -dc "$fragment" > "$payload"
+            elif grep -qi 'gzip compressed' <<< "$fragment_type"; then
+              gzip -dc "$fragment" > "$payload"
+            elif grep -qi 'XZ compressed' <<< "$fragment_type"; then
+              xz -dc "$fragment" > "$payload"
+            else
+              cp "$fragment" "$payload"
+            fi
+            cpio -t < "$payload" > "$RUNNER_TEMP/$fragment_name.list"
+            mkdir -p "$RUNNER_TEMP/vendor_kernel_boot/$fragment_name"
+            (cd "$RUNNER_TEMP/vendor_kernel_boot/$fragment_name" && sudo cpio -idm --quiet --no-absolute-filenames < "$payload")
+          done
+          sudo chown -R "$USER":"$USER" "$RUNNER_TEMP/vendor_kernel_boot"
+          find "$RUNNER_TEMP/vendor_kernel_boot" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort > report/vendor_kernel_boot-modules.txt
+          while IFS= read -r module; do
+            [[ -n "$module" ]] || continue
+            rel="${module#"$RUNNER_TEMP/vendor_kernel_boot"/}"
+            vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
+            printf '%s\t%s\n' "$rel" "$vermagic" >> report/vendor_kernel_boot-module-vermagic.txt
+          done < report/vendor_kernel_boot-modules.txt
+          printf 'vendor_kernel_boot_modules=%s\n' "$(wc -l < report/vendor_kernel_boot-modules.txt)" | tee -a report/module-counts.txt
+
+          cat report/vendor_dlkm-module-vermagic.txt report/system_dlkm-module-vermagic.txt report/vendor_kernel_boot-module-vermagic.txt > report/stock-module-vermagic.tsv
+          for required in ufs-exynos-core.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+            if grep -q "$required" report/stock-module-vermagic.tsv; then
               echo "$required=present" >> report/required-stock-modules.txt
             else
               echo "$required=not-found" >> report/required-stock-modules.txt
