@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       rootfs_run_id:
-        description: "rootfs-build run ID that produced the rootfs artifact"
+        description: "Successful rootfs-build run ID that produced the rootfs artifact"
         required: true
-        default: "49768538151"
+        type: string
       rootfs_size_gib:
         description: "Size the inner rootfs.img is grown to (GiB), as setup.sh does"
         required: true
