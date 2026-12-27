@@ -307,3 +307,17 @@ This is not a runtime compatibility test. Confirm `getprop ro.vendor.api_level` 
 The stock display script checks `ro.boot.primary_panel_drv`. Inspection of the extracted CP1A init_boot ramdisk did not find that property value there. The stock script's explicit fallback is `panel-samsung-emul`. This fallback is source evidence only; the actual boot-time property, panel selection and working display under Droidian remain untested.
 
 The new stock-reference audit script records the AOSP-derived vendor API and the stock panel fallback without inventing a runtime panel value.
+
+
+## Engineering checkpoint: CP1A audit corrections identified
+
+A source review against the unpacked CP1A factory tree identified two pending corrections before the current component build can be accepted:
+
+1. The CP1A kernel workflow still contains a stale post-build release assertion for `6.1.172`. The CP1A build must assert `6.1.145-android14-11` instead. Until corrected and rerun, a successful compile could still be rejected at the artifact-audit step.
+2. The stock-reference audit must distinguish vendor `modules.load` from TangorPro-specific modules loaded by `init.insmod.tangorpro.cfg`. The Wi-Fi/touch modules must be checked in the device-specific config and filesystem inventory, not assumed to all appear in vendor `modules.load`.
+
+These are source-level issues found during review; no successful CP1A kernel artifact or full stock ABI result is claimed from them. The fixes and a clean rerun are still required.
+
+The generic initramfs integration remains unvalidated against the actual CP1A flat early module tree. CP1A's early storage module names are `fips140.ko`, `ufs-exynos-gs.ko` and `ufs-pixel-fips140.ko`; this is the required CP1A-specific module set.
+
+All physical hardware features remain Untested. No flash/erase/format operation has been run.
