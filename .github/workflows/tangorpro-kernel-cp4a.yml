@@ -138,7 +138,10 @@ jobs:
           grep -q '^SUBLEVEL = 172$' kernel/aosp/Makefile
           head -n 12 kernel/aosp/Makefile | tee common-kernel-version-after.txt
 
-          repo -C kernel manifest -r > build-kernel-manifest-final.xml
+          (
+            cd kernel
+            repo manifest -r
+          ) > build-kernel-manifest-final.xml
           grep -q "$ACTUAL_COMMON_SHA" build-kernel-manifest-final.xml
 
       - name: Audit and patch public GKI prebuilt download endpoint
