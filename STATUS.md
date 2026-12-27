@@ -77,7 +77,16 @@ A December 2, 2026 Google Pixel Community update lists CP4A.261205.008.B2 for Pi
 
 That CP4A factory ZIP and its checksum have **not** yet been independently downloaded and validated by this repository's CI. Treat these details as a research lead until the official download and SHA-256 are verified.
 
-The published Google TangorPro kernel manifest refs currently expose `android-gs-tangorpro-6.1-android16`; no separate Android 17 branch was found during this review. Whether this source branch produces modules compatible with the newer CP4A stock build must be established by an actual build and vermagic comparison.
+The published Google TangorPro kernel manifest refs currently expose `android-gs-tangorpro-6.1-android16`; no separate Android 17 TangorPro branch was found during this review. The manifest has a separate `aosp` project for `kernel/common` and a separate TangorPro device project. The TangorPro device project at this branch currently points to commit `cd669ce56d32a7577d74c5e2c83b31fb91e85e92`, dated June 7, 2025. Its branch history shows one substantive TangorPro device commit, which added the TangorPro DTS, panel, camera, audio, charging, battery, Type-C, touch, USB, WLAN and pogo sources. This is a useful device-source baseline, but it is not a current 2026 kernel baseline.
+
+**New blocker confirmed by inspecting the actual source Makefile:** the manifest's `kernel/common` project at `android-gs-tangorpro-6.1-android16` identifies itself as Linux **6.1.124** (`VERSION=6`, `PATCHLEVEL=1`, `SUBLEVEL=124`). That is older than each inspected stock baseline:
+- CP1A Android 16: 6.1.145
+- CP3A Android 17: 6.1.162
+- CP4A December 2026 Android 17: reported 6.1.172
+
+Google publishes Android Common Kernel tags such as `android14-6.1.145_r00`, `android14-6.1.162_r00` and `android14-6.1.172_r00`. The 6.1.172 tag resolves to commit `fec170e6409ce49bc009a879fddb47f9a1ad9f01`, whose upstream version is explicitly Linux 6.1.172. This gives a credible source lead for a matching CP4A GKI core; it does **not** prove that simply replacing the manifest's `aosp` project with that tag preserves TangorPro's vendor-module ABI or exported symbols.
+
+The next kernel experiment must therefore pin the TangorPro device tree and vendor module source projects from the Google TangorPro manifest, independently pin the common GKI tree to the exact stock 6.1 release tag, then compile and run KMI/symbol/vermagic/module-set checks. Any module build error or missing symbol is a hard failure; no candidate image may be assembled from mixed kernel generations. For CP4A, `android14-6.1.172_r00` is the first version-matched experiment. CP1A and CP3A need their own matching common-kernel tags if those are the device's actual installed builds.
 
 **Compatibility decision:** do not combine Android 13 / 5.10 outputs with CP1A, CP3A or CP4A 6.1 factory boot/vendor/DLKM images. The historical 5.10 candidate route is not a valid target for those factory baselines.
 
