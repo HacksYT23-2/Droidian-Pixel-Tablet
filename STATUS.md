@@ -227,3 +227,61 @@ The feature matrix remains unchanged: display, touch, GPU, Wi-Fi, Bluetooth, aud
 4. Integrate the exact CP4A early UFS/FIPS modules and validate the Halium initramfs.
 5. Complete rootfs validation, recovery installer analysis and userdata container checks.
 6. Only then design an Android 17 CP4A candidate boot-chain package with exact stock boot headers, partition capacity and AVB handling. This would still be a CP4A reference image until the tablet's installed build is identified and matched.
+
+
+## Primary-target correction and current Android 16 build (2026-12-27)
+
+The previous ownership notes elevated CP4A.261205.008.B2 (Android 17 / 6.1.172) to the active build target. This has now been corrected: **the primary engineering target is Android 16 CP1A.260505.005 / Linux 6.1.145**, matching the Android 16 installation previously reported for the tablet. CP4A remains a separately labelled secondary target; its kernel/modules and factory blobs must never be mixed with CP1A.
+
+### CP1A factory evidence
+
+- Existing official factory audit [run 49914481785](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/49914481785) completed successfully.
+- The official Google factory ZIP was 3,632,164,687 bytes and passed SHA-256 verification against `75e3f7d4bbe3a5e2648ee1f79c0f5d4231021cf0a1bda142724536d1d4713660`.
+- Stock kernel release extracted from the CP1A boot image: `6.1.145-android14-11-gfa1d6308d1fe-ab14691759`.
+- Factory image sizes from that audit: boot 67,108,864 bytes; init_boot 8,388,608; vendor_boot 67,108,864; vendor_kernel_boot 67,108,864; dtbo 16,777,216; vendor_dlkm 54,554,624; system_dlkm 11,714,560; vbmeta 12,288; vbmeta_system 8,192; vbmeta_vendor 4,096.
+- These are **factory image sizes**, not confirmed GPT partition capacities. They are not sufficient by themselves to authorize repacking or flashing.
+- Factory audit artifact: `tangorpro-cp1a-260505-005-android16-factory-audit` (existing run artifact ID 17053071372). The artifact includes stock images; they are CI inputs, not to be committed into the repository.
+
+### New CP1A workflows committed
+
+- `.github/workflows/tangorpro-kernel-cp1a.yml`: TangorPro Android16 device tree, Google common kernel GKI tag `android14-6.1.145_r00`, pinned commit `266f523db5be6cf93b3a2c4f58251dfa65768e35`, expected module release prefix `6.1.145-android14-11`. The workflow wires the Halium fragment into the shared GS201 Kleaf defconfig filegroup and gates required early UFS/FIPS, Wi-Fi, touch, GPU and RNDIS modules. It has not yet passed a kernel compile.
+- `.github/workflows/factory-android16-audit.yml`: now reusable and expanded to unpack the init_boot ramdisk, record its panel/display configuration, inventory vendor_kernel_boot early modules and export selected stock module symbol CRC tables. Its updated CP1A workflow has not yet completed in the current ownership pipeline.
+- `.github/workflows/verify-kernel-against-stock-cp1a.yml`: exact source-built-vs-stock vermagic and selected symbol-CRC checks.
+- `.github/workflows/halium-initramfs-cp1a.yml`: selects early UFS/FIPS modules from the CP1A-matched kernel's vendor_kernel_boot and validates their Android KMI before building the integrated initramfs.
+- `.github/workflows/build-everything-android16.yml`: one parent Actions run invokes factory audit, kernel, generic initramfs, Phosh rootfs, adaptation skeleton, ABI verification, rootfs validation, installer audit, userdata container and CP1A initramfs integration. The generic Halium artifact has been renamed neutrally so it is not mislabelled CP4A.
+
+### Current CI evidence
+
+- Workflow YAML and standalone Bash lint passed in [run 52160815382](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52160815382).
+- Android 16 CP1A parent build [run 52160815571](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52160815571) was created from commit `5c9b895740fe5a9cecfe1b89ba23197f5f170b45`. At the time of this status update, five independent component jobs had started: CP1A factory audit, 6.1.145 kernel, generic Halium initramfs, Phosh rootfs and adaptation skeleton. No artifacts or completed kernel result had yet been confirmed.
+- The CP4A Android17 parent workflow was also queued by a shared workflow-file change. It is an alternate build and must not be confused with the CP1A primary pipeline.
+
+### Exact current status
+
+| Component | Status |
+|---|---|
+| CP1A.260505.005 official factory ZIP hash and baseline | **Validated in CI** (existing run 49914481785) |
+| CP1A expanded init_boot/panel and stock module CRC audit | In progress in run 52160815571 |
+| Android 16 / 6.1.145 kernel/modules | **Untested** until a successful current CI build and ABI gate |
+| Generic Halium initramfs | Previous successful generic build exists; latest CP1A run in progress |
+| Generic Phosh/API33 rootfs | Previous successful generic build exists; latest CP1A run in progress |
+| Droidian adaptation package | Skeleton only; not functional device adaptation |
+| Stock vermagic and symbol CRC comparison | Not yet passed for CP1A |
+| CP1A early UFS/FIPS-integrated Halium initramfs | Workflow added; not yet built/validated |
+| Device-specific init/fstab/udev/firmware/service configuration | Not implemented/validated as a complete adaptation |
+| Boot-chain image set, AVB/vbmeta and GPT capacity checks | Not built/validated |
+| Physical tablet boot | Not tested |
+
+Feature matrix: display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors, cameras, USB, suspend/resume and dock remain **Untested**. No feature is marked Working or Broken because there is no Droidian-on-device evidence.
+
+### Next engineering gates
+
+1. Finish run 52160815571. Diagnose failures from exact step logs before changing source.
+2. Pass the CP1A 6.1.145 build and selected stock vermagic/CRC compatibility gate.
+3. Pass expanded CP1A factory audit and CP1A early-module initramfs integration.
+4. Finish Phosh rootfs/GSI validation, recovery installer audit and sparse userdata round-trip.
+5. Implement a real device adaptation package from CP1A's extracted vendor init, VINTF, module-load configuration, panel property, HAL list, permissions, firmware and userspace dependencies. Verify each source before adding it.
+6. Build a partition-image packager only after the exact image formats, stock boot headers, per-partition capacities, AVB/vbmeta dependencies and rollback semantics are established.
+7. Request physical tablet tests only after a candidate image is coherent and accompanied by an exact matching factory backup/restore plan.
+
+The Android build installed on the physical tablet remains unconfirmed. The CP1A reference is the right primary engineering branch given the previously reported Android 16 installation, but it must not be labelled a flash target until the actual `ro.build.fingerprint`, active slot and factory package on the tablet are checked.
