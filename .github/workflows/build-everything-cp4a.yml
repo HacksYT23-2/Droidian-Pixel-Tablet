@@ -1,8 +1,11 @@
 name: Build TangorPro CP4A port components
 
-# Orchestrates exact CP4A factory audit, kernel, generic initramfs, Phosh rootfs,
-# and adaptation skeleton. Outputs are CI artifacts only. This workflow does
-# not assemble a flashable image, format userdata on a device, or flash anything.
+# A single run owns every build artifact. The component workflows are invoked
+# as reusable workflows, so they share this run ID and can consume each other's
+# artifacts without dispatching separate workflow runs or relying on default-branch files.
+#
+# This is a CI component build only. It does not assemble/flash Android boot
+# partitions or establish physical-device bootability.
 
 on:
   workflow_dispatch:
@@ -12,9 +15,27 @@ on:
         required: true
         default: "8"
         type: string
+  push:
+    branches:
+      - ownership/tangorpro-full-port
+    paths:
+      - ".github/workflows/build-everything-cp4a.yml"
+      - ".github/workflows/tangorpro-kernel-cp4a.yml"
+      - ".github/workflows/factory-cp4a-audit.yml"
+      - ".github/workflows/halium-initramfs-generic.yml"
+      - ".github/workflows/halium-initramfs-cp4a.yml"
+      - ".github/workflows/rootfs-build.yml"
+      - ".github/workflows/adaptation-template.yml"
+      - ".github/workflows/verify-kernel-against-stock.yml"
+      - ".github/workflows/validate-rootfs.yml"
+      - ".github/workflows/rootfs-installer-inspect.yml"
+      - ".github/workflows/rootfs-fastboot-userdata.yml"
+      - "scripts/**"
+      - "configs/**"
+      - "droidian/**"
 
 permissions:
-  actions: write
+  actions: read
   contents: read
 
 concurrency:
@@ -22,124 +43,116 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  orchestrate:
+  kernel:
+    name: Build TangorPro Android 16 / 6.1.172 kernel
+    uses: ./.github/workflows/tangorpro-kernel-cp4a.yml
+
+  factory:
+    name: Audit exact CP4A factory baseline and stock module ABI
+    uses: ./.github/workflows/factory-cp4a-audit.yml
+
+  initramfs_generic:
+    name: Build generic Halium ARM64 initramfs
+    uses: ./.github/workflows/halium-initramfs-generic.yml
+
+  rootfs:
+    name: Build generic Droidian Phosh / API 33 rootfs
+    uses: ./.github/workflows/rootfs-build.yml
+
+  adaptation:
+    name: Build Droidian TangorPro adaptation skeleton
+    uses: ./.github/workflows/adaptation-template.yml
+
+  kernel_stock_abi:
+    name: Compare source-built modules against CP4A stock ABI
+    needs: [kernel, factory]
+    uses: ./.github/workflows/verify-kernel-against-stock.yml
+    with:
+      kernel_run_id: ${{ github.run_id }}
+      factory_run_id: ${{ github.run_id }}
+
+  rootfs_validation:
+    name: Validate Phosh rootfs and embedded Halium GSI
+    needs: [rootfs]
+    uses: ./.github/workflows/validate-rootfs.yml
+    with:
+      rootfs_run_id: ${{ github.run_id }}
+
+  installer_audit:
+    name: Inspect generic recovery installer and flash targets
+    needs: [rootfs]
+    uses: ./.github/workflows/rootfs-installer-inspect.yml
+    with:
+      rootfs_run_id: ${{ github.run_id }}
+
+  userdata:
+    name: Build sparse ext4 userdata container
+    needs: [rootfs]
+    uses: ./.github/workflows/rootfs-fastboot-userdata.yml
+    with:
+      rootfs_run_id: ${{ github.run_id }}
+      rootfs_size_gib: ${{ inputs.rootfs_size_gib || '8' }}
+
+  halium_initramfs:
+    name: Integrate CP4A early UFS/FIPS modules into Halium initramfs
+    needs: [kernel, initramfs_generic]
+    uses: ./.github/workflows/halium-initramfs-cp4a.yml
+    with:
+      kernel_run_id: ${{ github.run_id }}
+      initramfs_run_id: ${{ github.run_id }}
+
+  final_status:
+    name: Summarize complete CI component build
+    if: ${{ always() }}
+    needs:
+      - kernel
+      - factory
+      - initramfs_generic
+      - rootfs
+      - adaptation
+      - kernel_stock_abi
+      - rootfs_validation
+      - installer_audit
+      - userdata
+      - halium_initramfs
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      REF: ${{ github.ref_name }}
-      ROOTFS_SIZE_GIB: ${{ inputs.rootfs_size_gib }}
     steps:
-      - name: Confirm GitHub CLI and dispatch component workflows
-        shell: bash
+      - name: Report evidence and remaining device gates
+        env:
+          KERNEL_RESULT: ${{ needs.kernel.result }}
+          FACTORY_RESULT: ${{ needs.factory.result }}
+          INITRAMFS_RESULT: ${{ needs.initramfs_generic.result }}
+          ROOTFS_RESULT: ${{ needs.rootfs.result }}
+          ADAPTATION_RESULT: ${{ needs.adaptation.result }}
+          ABI_RESULT: ${{ needs.kernel_stock_abi.result }}
+          ROOTFS_VALIDATION_RESULT: ${{ needs.rootfs_validation.result }}
+          INSTALLER_RESULT: ${{ needs.installer_audit.result }}
+          USERDATA_RESULT: ${{ needs.userdata.result }}
+          HALIUM_INTEGRATION_RESULT: ${{ needs.halium_initramfs.result }}
         run: |
           set -Eeuo pipefail
-          gh --version
-          gh auth status
-
-          dispatch() {
-            local workflow="$1"; shift
-            local started run_id=""
-            started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            gh workflow run "$workflow" --ref "$REF" "$@" >&2
-            for _ in $(seq 1 60); do
-              sleep 5
-              run_id="$(gh run list --workflow "$workflow" --event workflow_dispatch \
-                --branch "$REF" --limit 20 --json databaseId,createdAt \
-                --jq "[.[] | select(.createdAt >= \\"$started\\")] | sort_by(.createdAt) | last | .databaseId // empty")"
-              [[ -n "$run_id" ]] && break
-            done
-            [[ -n "$run_id" ]] || { echo "No new workflow_dispatch run found for $workflow" >&2; return 1; }
-            echo "$run_id"
-          }
-
-          KERNEL_ID="$(dispatch tangorpro-kernel-cp4a.yml)"
-          FACTORY_ID="$(dispatch factory-cp4a-audit.yml)"
-          INITRAMFS_ID="$(dispatch halium-initramfs-generic.yml)"
-          ROOTFS_ID="$(dispatch rootfs-build.yml)"
-          ADAPTATION_ID="$(dispatch adaptation-template.yml)"
-
           {
-            echo "## Dispatched CP4A component runs"
-            echo "- Kernel: https://github.com/$GH_REPO/actions/runs/$KERNEL_ID"
-            echo "- CP4A factory audit: https://github.com/$GH_REPO/actions/runs/$FACTORY_ID"
-            echo "- Generic Halium initramfs: https://github.com/$GH_REPO/actions/runs/$INITRAMFS_ID"
-            echo "- Generic Phosh rootfs: https://github.com/$GH_REPO/actions/runs/$ROOTFS_ID"
-            echo "- Droidian adaptation skeleton: https://github.com/$GH_REPO/actions/runs/$ADAPTATION_ID"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-          declare -A run_ids=(
-            [kernel]="$KERNEL_ID"
-            [factory]="$FACTORY_ID"
-            [initramfs]="$INITRAMFS_ID"
-            [rootfs]="$ROOTFS_ID"
-            [adaptation]="$ADAPTATION_ID"
-          )
-          declare -A pids=()
-          for name in kernel factory initramfs rootfs adaptation; do
-            id="${run_ids[$name]}"
-            ( gh run watch "$id" --exit-status --interval 60 >"watch-$name.log" 2>&1 ) &
-            pids[$name]=$!
-          done
-
-          failures=0
-          for name in kernel factory initramfs rootfs adaptation; do
-            if wait "${pids[$name]}"; then
-              echo "- $name: SUCCESS" | tee -a "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- $name: FAILED; inspect the linked run and diagnostic artifact." | tee -a "$GITHUB_STEP_SUMMARY"
-              failures=1
-            fi
-          done
-          [[ "$failures" -eq 0 ]] || exit 1
-
-          VERIFY_ID="$(dispatch verify-kernel-against-stock.yml \
-            -f "kernel_run_id=$KERNEL_ID" -f "factory_run_id=$FACTORY_ID")"
-          echo "- Exact stock module ABI gate: https://github.com/$GH_REPO/actions/runs/$VERIFY_ID" | tee -a "$GITHUB_STEP_SUMMARY"
-          gh run watch "$VERIFY_ID" --exit-status --interval 30
-
-          # These workflows require an explicit successful rootfs run ID.
-          # Do not push-trigger them with empty inputs or historical artifact IDs.
-          ROOTFS_VALIDATE_ID="$(dispatch validate-rootfs.yml -f "rootfs_run_id=$ROOTFS_ID")"
-          INSTALLER_AUDIT_ID="$(dispatch rootfs-installer-inspect.yml -f "rootfs_run_id=$ROOTFS_ID")"
-          {
-            echo "- Phosh rootfs/GSI validation: https://github.com/$GH_REPO/actions/runs/$ROOTFS_VALIDATE_ID"
-            echo "- Generic recovery installer audit: https://github.com/$GH_REPO/actions/runs/$INSTALLER_AUDIT_ID"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-          declare -A validation_pids=()
-          ( gh run watch "$ROOTFS_VALIDATE_ID" --exit-status --interval 30 >watch-rootfs-validation.log 2>&1 ) &
-          validation_pids[rootfs-validation]=$!
-          ( gh run watch "$INSTALLER_AUDIT_ID" --exit-status --interval 30 >watch-installer-audit.log 2>&1 ) &
-          validation_pids[installer-audit]=$!
-          for name in rootfs-validation installer-audit; do
-            if wait "${validation_pids[$name]}"; then
-              echo "- $name: SUCCESS" | tee -a "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- $name: FAILED; inspect its linked run and logs." | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 1
-            fi
-          done
-
-          USERDATA_ID="$(dispatch rootfs-fastboot-userdata.yml \
-            -f "rootfs_run_id=$ROOTFS_ID" -f "rootfs_size_gib=$ROOTFS_SIZE_GIB")"
-          echo "- Sparse userdata container: https://github.com/$GH_REPO/actions/runs/$USERDATA_ID" | tee -a "$GITHUB_STEP_SUMMARY"
-          gh run watch "$USERDATA_ID" --exit-status --interval 30
-
-          {
+            echo "## TangorPro CP4A CI component build"
+            echo "- Kernel build: $KERNEL_RESULT"
+            echo "- CP4A factory audit: $FACTORY_RESULT"
+            echo "- Generic Halium initramfs: $INITRAMFS_RESULT"
+            echo "- Generic Phosh rootfs: $ROOTFS_RESULT"
+            echo "- Adaptation package skeleton: $ADAPTATION_RESULT"
+            echo "- Stock module vermagic + symbol CRC gate: $ABI_RESULT"
+            echo "- Phosh/GSI rootfs validation: $ROOTFS_VALIDATION_RESULT"
+            echo "- Recovery installer audit: $INSTALLER_RESULT"
+            echo "- Sparse userdata container: $USERDATA_RESULT"
+            echo "- CP4A early-module Halium initramfs: $HALIUM_INTEGRATION_RESULT"
             echo
-            echo "## Component build set complete"
-            echo "All dispatched component jobs passed, and the exact boot-critical module ABI comparison passed against CP4A factory stock."
-            echo "This is not yet a complete bootable/flashable image: the adaptation package is only a skeleton; no matched boot-chain repack, AVB verification plan, partition-size gate or physical-device test has passed."
-            echo "The generic Phosh rootfs, generic Halium initramfs and generated adaptation skeleton must not be described as a working TangorPro port."
-            echo "No flash, erase, format, or slot-change command was executed."
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Preserve dispatch and wait logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tangorpro-cp4a-build-orchestration-${{ github.run_id }}
-          path: watch-*.log
-          if-no-files-found: ignore
-          retention-days: 14
+            echo "The outputs are separate CI artifacts. They are not yet a fully assembled Android partition set."
+            echo "No verified device-specific init/fstab/udev/firmware adaptation, full boot-chain/AVB/partition-size validation, or physical boot test is claimed."
+            echo "Display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors, cameras, USB, suspend/resume and dock remain Untested on the physical tablet."
+            echo "No flash, erase, format or slot-change operation was run."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          for result in "$KERNEL_RESULT" "$FACTORY_RESULT" "$INITRAMFS_RESULT" "$ROOTFS_RESULT" "$ADAPTATION_RESULT" "$ABI_RESULT" "$ROOTFS_VALIDATION_RESULT" "$INSTALLER_RESULT" "$USERDATA_RESULT" "$HALIUM_INTEGRATION_RESULT"; do
+            [[ "$result" == "success" ]] || {
+              echo "At least one CI component did not succeed." >&2
+              exit 1
+            }
+          done
