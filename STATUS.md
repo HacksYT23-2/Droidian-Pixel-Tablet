@@ -217,3 +217,34 @@ The ABI gate requires both exact full vermagic and exact imported-symbol CRC tab
 **Validation state remains UNRUN:** the GitHub connection can edit the repo and read Actions, but does not expose the workflow-dispatch operation. Previous integration-created push runs terminated immediately with no jobs and no artifacts. The new workflows have not yet compiled, linted or executed. A draft pull request is the next route to trigger the repository's pinned actionlint/Bash syntax workflow.
 
 The kernel workflow is still a source/KMI experiment. It does not create the final bootable Android partition set or the device adaptation package. The final image assembler, AVB/partition-size gate, vendor firmware integration and physical hardware verification remain outstanding. All hardware features remain **Untested**. No flash, erase, format or slot-change command has been run.
+
+
+## First real CP4A CI execution results (2026-12-27)
+
+### Factory baseline
+
+**Validated in CI:** [CP4A factory audit run 52158362765](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52158362765), job `161285209270`, completed successfully.
+
+- The candidate factory archive downloaded and matched the expected SHA-256.
+- The workflow extracted and inspected the split boot images, stock kernel release, vendor/system DLKM modules, early vendor ramdisk modules, and vendor init/VINTF metadata.
+- The text-only audit artifact was uploaded as `tangorpro-cp4a-261205-008-b2-factory-audit`, artifact ID `17995722362`, size 65,546,369 bytes.
+- Artifact ZIP digest: `650668a6b9d4bdd990a4989ebb5dac05f8f81e262d9f158d25720b03e045b7ea`.
+
+This proves the factory audit workflow ran and its checks passed. It does not prove that CP4A is the build currently installed on the user's tablet.
+
+### First kernel source-build attempt
+
+**Failed before compilation:** [kernel run 52158482806](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52158482806), job `161285596135`.
+
+- Checkout, dependencies, repo launcher installation and TangorPro source synchronization completed.
+- The build stopped when attempting to fetch `android14-6.1.172_r00` from a remote named `origin`.
+- The repo-synced `kernel/aosp` project has no `origin` remote alias, so Git returned `fatal: 'origin' does not appear to be a git repository`.
+- No kernel compilation occurred and no kernel artifact was emitted.
+
+The workflow has since been corrected to fetch the tag from the explicit public Google URL `https://android.googlesource.com/kernel/common`. This fix is committed at `d6851609c852c4d0878c9d30113d6c41f690e9a8` and should trigger a fresh kernel run on push. The result of that rerun is pending.
+
+### Lint feedback and correction
+
+The first linter run [52158628868](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52158628868) failed because it applied ShellCheck to every legacy workflow, surfaced pre-existing warnings in old audit/rootfs workflows, and found an indentation error in the then-current kernel workflow. The kernel workflow indentation has been corrected. The linter now performs syntax/expression checks across all workflow files with embedded-script linters disabled for the legacy sweep, followed by strict lint on the new CP4A workflows only. It has not yet rerun after these corrections.
+
+The CP4A factory audit and kernel workflows are no longer theoretical-only: they have had actual GitHub runner jobs. The factory audit passed; the first kernel attempt stopped at source-fetch setup, and the explicit-URL fetch fix is awaiting a new run. All physical hardware features remain Untested.
