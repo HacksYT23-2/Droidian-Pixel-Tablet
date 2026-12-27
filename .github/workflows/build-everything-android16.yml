@@ -1,0 +1,157 @@
+name: Build TangorPro Android 16 CP1A port components
+
+# Primary build target is the audited Android 16 CP1A.260505.005 factory
+# baseline (stock Linux 6.1.145). This workflow creates CI artifacts only.
+# It does not flash, format or modify a physical tablet and it does not claim
+# that the complete port boots until a hardware test proves it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rootfs_size_gib:
+        description: "Size of inner rootfs.img in GiB"
+        required: true
+        default: "8"
+        type: string
+  push:
+    branches:
+      - ownership/tangorpro-full-port
+    paths:
+      - ".github/workflows/build-everything-android16.yml"
+      - ".github/workflows/tangorpro-kernel-cp1a.yml"
+      - ".github/workflows/factory-android16-audit.yml"
+      - ".github/workflows/halium-initramfs-generic.yml"
+      - ".github/workflows/halium-initramfs-cp1a.yml"
+      - ".github/workflows/rootfs-build.yml"
+      - ".github/workflows/adaptation-template.yml"
+      - ".github/workflows/verify-kernel-against-stock-cp1a.yml"
+      - ".github/workflows/validate-rootfs.yml"
+      - ".github/workflows/rootfs-installer-inspect.yml"
+      - ".github/workflows/rootfs-fastboot-userdata.yml"
+      - "scripts/**"
+      - "configs/**"
+      - "droidian/**"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: tangorpro-android16-cp1a-full-build
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    name: Build TangorPro Android 16 / Linux 6.1.145 kernel and modules
+    uses: ./.github/workflows/tangorpro-kernel-cp1a.yml
+
+  factory:
+    name: Audit official Android 16 CP1A.260505.005 factory baseline
+    uses: ./.github/workflows/factory-android16-audit.yml
+
+  initramfs_generic:
+    name: Build generic Halium ARM64 initramfs
+    uses: ./.github/workflows/halium-initramfs-generic.yml
+
+  rootfs:
+    name: Build generic Droidian Phosh / API 33 rootfs
+    uses: ./.github/workflows/rootfs-build.yml
+
+  adaptation:
+    name: Generate and build Droidian TangorPro adaptation skeleton
+    uses: ./.github/workflows/adaptation-template.yml
+
+  kernel_stock_abi:
+    name: Compare source-built modules against CP1A stock ABI
+    needs: [kernel, factory]
+    uses: ./.github/workflows/verify-kernel-against-stock-cp1a.yml
+    with:
+      kernel_run_id: ${{ github.run_id }}
+      factory_run_id: ${{ github.run_id }}
+
+  rootfs_validation:
+    name: Validate Phosh rootfs and embedded Halium GSI
+    needs: [rootfs]
+    uses: ./.github/workflows/validate-rootfs.yml
+    with:
+      rootfs_run_id: ${{ github.run_id }}
+
+  installer_audit:
+    name: Inspect generic recovery installer and record flash targets
+    needs: [rootfs]
+    uses: ./.github/workflows/rootfs-installer-inspect.yml
+    with:
+      rootfs_run_id: ${{ github.run_id }}
+
+  userdata:
+    name: Build and verify sparse ext4 userdata container
+    needs: [rootfs]
+    uses: ./.github/workflows/rootfs-fastboot-userdata.yml
+    with:
+      rootfs_run_id: ${{ github.run_id }}
+      rootfs_size_gib: ${{ inputs.rootfs_size_gib || '8' }}
+
+  halium_initramfs:
+    name: Integrate CP1A early UFS/FIPS modules into Halium initramfs
+    needs: [kernel, initramfs_generic]
+    uses: ./.github/workflows/halium-initramfs-cp1a.yml
+    with:
+      kernel_run_id: ${{ github.run_id }}
+      initramfs_run_id: ${{ github.run_id }}
+
+  final_status:
+    name: Summarize Android 16 component build and outstanding device gates
+    if: ${{ always() }}
+    needs:
+      - kernel
+      - factory
+      - initramfs_generic
+      - rootfs
+      - adaptation
+      - kernel_stock_abi
+      - rootfs_validation
+      - installer_audit
+      - userdata
+      - halium_initramfs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report build evidence and hardware limitations
+        env:
+          KERNEL_RESULT: ${{ needs.kernel.result }}
+          FACTORY_RESULT: ${{ needs.factory.result }}
+          INITRAMFS_RESULT: ${{ needs.initramfs_generic.result }}
+          ROOTFS_RESULT: ${{ needs.rootfs.result }}
+          ADAPTATION_RESULT: ${{ needs.adaptation.result }}
+          ABI_RESULT: ${{ needs.kernel_stock_abi.result }}
+          ROOTFS_VALIDATION_RESULT: ${{ needs.rootfs_validation.result }}
+          INSTALLER_RESULT: ${{ needs.installer_audit.result }}
+          USERDATA_RESULT: ${{ needs.userdata.result }}
+          HALIUM_INTEGRATION_RESULT: ${{ needs.halium_initramfs.result }}
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "## TangorPro Android 16 CP1A.260505.005 CI component build"
+            echo "- CP1A factory audit: $FACTORY_RESULT"
+            echo "- TangorPro 6.1.145 kernel/modules: $KERNEL_RESULT"
+            echo "- Generic Halium ARM64 initramfs: $INITRAMFS_RESULT"
+            echo "- Generic Droidian Phosh/API 33 rootfs: $ROOTFS_RESULT"
+            echo "- Droidian adaptation package skeleton: $ADAPTATION_RESULT"
+            echo "- CP1A stock vermagic and module symbol CRC comparison: $ABI_RESULT"
+            echo "- Phosh rootfs/GSI validation: $ROOTFS_VALIDATION_RESULT"
+            echo "- Generic recovery installer audit: $INSTALLER_RESULT"
+            echo "- Sparse ext4 userdata container: $USERDATA_RESULT"
+            echo "- CP1A early-module Halium initramfs: $HALIUM_INTEGRATION_RESULT"
+            echo
+            echo "These are separate build/audit artifacts, not yet a complete assembled Android partition set."
+            echo "No device-specific init/fstab/udev/firmware adaptation is yet certified."
+            echo "No boot.img/init_boot.img/vendor_boot.img/vendor_kernel_boot.img/dtbo/DLKM replacement set has been validated for AVB and partition capacity."
+            echo "Display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors, cameras, USB, suspend/resume and dock remain Untested on the physical tablet."
+            echo "No flash, erase, format or slot-change command was run."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          for result in "$KERNEL_RESULT" "$FACTORY_RESULT" "$INITRAMFS_RESULT" "$ROOTFS_RESULT" "$ADAPTATION_RESULT" "$ABI_RESULT" "$ROOTFS_VALIDATION_RESULT" "$INSTALLER_RESULT" "$USERDATA_RESULT" "$HALIUM_INTEGRATION_RESULT"; do
+            [[ "$result" == "success" ]] || {
+              echo "At least one required CI component did not succeed." >&2
+              exit 1
+            }
+          done
