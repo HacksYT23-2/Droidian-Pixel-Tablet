@@ -71,6 +71,28 @@ module_count="$(find "$MODULES_VERSION_DIR" -type f -name '*.ko' | wc -l)"
   exit 1
 }
 
+# Android GKI KMI compatibility is based on the major/minor kernel line and
+# Android KMI generation. Do not inject early modules from another KMI.
+kernel_kmi="$(sed -E 's/^([0-9]+\.[0-9]+)\.[0-9]+-(android[0-9]+-[0-9]+)-.*/\1-\2/' <<< "$KERNEL_RELEASE")"
+if [[ "$kernel_kmi" == "$KERNEL_RELEASE" ]]; then
+  echo "Could not parse Android GKI KMI from kernel release: $KERNEL_RELEASE" >&2
+  exit 1
+fi
+: > "$WORK/early-module-vermagic.tsv"
+while IFS= read -r module; do
+  vermagic="$(modinfo -F vermagic "$module" 2>&1)" || {
+    echo "Could not read vermagic from early module: $module" >&2
+    exit 1
+  }
+  module_release="${vermagic%% *}"
+  module_kmi="$(sed -E 's/^([0-9]+\.[0-9]+)\.[0-9]+-(android[0-9]+-[0-9]+)-.*/\1-\2/' <<< "$module_release")"
+  printf '%s\t%s\n' "$module" "$vermagic" >> "$WORK/early-module-vermagic.tsv"
+  if [[ "$module_kmi" == "$module_release" || "$module_kmi" != "$kernel_kmi" ]]; then
+    echo "KMI mismatch: kernel=$KERNEL_RELEASE ($kernel_kmi), module=$module ($vermagic)" >&2
+    exit 1
+  fi
+done < <(find "$MODULES_VERSION_DIR" -type f -name '*.ko' | sort)
+
 # Validate every module path listed by the Google build before copying it.
 while IFS= read -r entry || [[ -n "$entry" ]]; do
   entry="${entry%$'\r'}"
@@ -161,6 +183,8 @@ mv -f "$tmp_output" "$OUTPUT"
   echo "kernel_release=$KERNEL_RELEASE"
   echo "early_module_release=$MODULES_VERSION"
   echo "early_module_count=$module_count"
+  echo "kernel_kmi=$kernel_kmi"
+  echo "early_module_vermagic_audit=$WORK/early-module-vermagic.tsv"
   echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
   echo "ufs_driver=$(find "$DEST" -type f -name 'ufs-exynos-core.ko' -print -quit)"
   echo "modules_dep=$DEST/modules.dep"
