@@ -6,12 +6,6 @@ name: Build TangorPro kernel against CP4A 6.1.172
 
 on:
   workflow_dispatch:
-    inputs:
-      kernel_common_tag:
-        description: "Google Android Common Kernel tag"
-        required: true
-        default: android14-6.1.172_r00
-        type: string
   push:
     branches: [bringup/tangorpro-android17-port]
     paths:
@@ -40,7 +34,7 @@ jobs:
       REPO_JOBS: "4"
       SKIP_MRPROPER: "0"
       FAST_BUILD: "1"
-      KERNEL_COMMON_TAG: ${{ inputs.kernel_common_tag || 'android14-6.1.172_r00' }}
+      KERNEL_COMMON_TAG: android14-6.1.172_r00
       EXPECTED_COMMON_SHA: fec170e6409ce49bc009a879fddb47f9a1ad9f01
       EXPECTED_RELEASE_PREFIX: 6.1.172-android14-11
 
