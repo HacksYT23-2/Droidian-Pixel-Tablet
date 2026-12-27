@@ -45,42 +45,25 @@ jobs:
           run-id: ${{ inputs.factory_run_id }}
           path: factory-audit
 
-      - name: Enforce exact module vermagic for boot-critical drivers
+      - name: Enforce exact full vermagic and imported symbol CRCs
         run: |
           set -Eeuo pipefail
           mkdir -p report
           test -s kernel-artifact/build-report/module-vermagic.tsv
           test -s factory-audit/stock-module-vermagic.tsv
+          test -s factory-audit/stock-module-modversions/index.tsv
           python3 - <<'PY'
           from collections import defaultdict
           from pathlib import Path
           import sys
 
-          kernel_file = Path("kernel-artifact/build-report/module-vermagic.tsv")
-          stock_file = Path("factory-audit/stock-module-vermagic.tsv")
+          kernel_root = Path("kernel-artifact")
+          factory_root = Path("factory-audit")
+          kernel_file = kernel_root / "build-report/module-vermagic.tsv"
+          stock_file = factory_root / "stock-module-vermagic.tsv"
+          built_crc_root = kernel_root / "build-report/module-symbol-versions"
+          stock_crc_root = factory_root / "stock-module-modversions"
 
-          def read_table(path):
-              values = defaultdict(set)
-              errors = []
-              for number, raw in enumerate(path.read_text().splitlines(), 1):
-                  if not raw.strip():
-                      continue
-                  parts = raw.split("\t", 1)
-                  if len(parts) != 2:
-                      errors.append(f"{path}:{number}: malformed tab-separated row: {raw!r}")
-                      continue
-                  module_path, vermagic = parts
-                  basename = module_path.replace("\\", "/").rsplit("/", 1)[-1]
-                  if not basename.endswith(".ko"):
-                      continue
-                  if not vermagic or " " not in vermagic:
-                      errors.append(f"{path}:{number}: missing/unparseable vermagic for {basename}: {vermagic!r}")
-                      continue
-                  values[basename].add(vermagic.strip())
-              return values, errors
-
-          built, built_errors = read_table(kernel_file)
-          stock, stock_errors = read_table(stock_file)
           required = [
               "ufs-exynos-core.ko",
               "ufs-pixel-fips140.ko",
@@ -89,43 +72,109 @@ jobs:
               "goog_touch_interface.ko",
               "mali_kbase.ko",
           ]
-          lines = []
-          failures = built_errors + stock_errors
-          for module in required:
-              b = built.get(module, set())
-              s = stock.get(module, set())
-              lines.append(f"{module}:")
-              lines.append(f"  built_vermagic={sorted(b)!r}")
-              lines.append(f"  stock_vermagic={sorted(s)!r}")
-              if len(b) != 1:
-                  failures.append(f"{module}: expected exactly one source-built vermagic, found {sorted(b)!r}")
-              if len(s) != 1:
-                  failures.append(f"{module}: expected exactly one stock vermagic, found {sorted(s)!r}")
-              if len(b) == 1 and len(s) == 1 and b != s:
-                  failures.append(f"{module}: source-built vermagic does not exactly match CP4A stock")
-              if len(b) == 1 and len(s) == 1 and b == s:
-                  lines.append("  exact_match=PASS")
-              else:
-                  lines.append("  exact_match=FAIL")
 
-          common = sorted(set(built) & set(stock))
-          mismatches = []
-          for module in common:
-              if built[module].isdisjoint(stock[module]):
-                  mismatches.append((module, sorted(built[module]), sorted(stock[module])))
+          def module_basename(value):
+              name = value.replace("\\", "/").rsplit("/", 1)[-1]
+              for suffix in (".xz", ".zst"):
+                  if name.endswith(suffix):
+                      name = name[:-len(suffix)]
+              return name
+
+          def read_vermagic(path):
+              values = defaultdict(set)
+              errors = []
+              for number, raw in enumerate(path.read_text().splitlines(), 1):
+                  if not raw.strip():
+                      continue
+                  parts = raw.split("\t", 1)
+                  if len(parts) != 2:
+                      errors.append(f"{path}:{number}: malformed TSV row")
+                      continue
+                  module_path, vermagic = parts
+                  name = module_basename(module_path)
+                  if not name.endswith(".ko"):
+                      continue
+                  if not vermagic.strip() or " " not in vermagic:
+                      errors.append(f"{path}:{number}: invalid vermagic for {name}: {vermagic!r}")
+                      continue
+                  values[name].add(vermagic.strip())
+              return values, errors
+
+          built_vermagic, built_errors = read_vermagic(kernel_file)
+          stock_vermagic, stock_errors = read_vermagic(stock_file)
+          failures = built_errors + stock_errors
+          lines = []
+
+          for module in required:
+              built = built_vermagic.get(module, set())
+              stock = stock_vermagic.get(module, set())
+              lines.append(f"{module}:")
+              lines.append(f"  built_vermagic={sorted(built)!r}")
+              lines.append(f"  stock_vermagic={sorted(stock)!r}")
+              if len(built) != 1:
+                  failures.append(f"{module}: expected one source-built vermagic, found {sorted(built)!r}")
+              if len(stock) != 1:
+                  failures.append(f"{module}: expected one stock vermagic, found {sorted(stock)!r}")
+              if len(built) == 1 and len(stock) == 1 and built != stock:
+                  failures.append(f"{module}: full vermagic mismatch")
+              if len(built) == 1 and len(stock) == 1 and built == stock:
+                  lines.append("  full_vermagic=PASS")
+              else:
+                  lines.append("  full_vermagic=FAIL")
+
+              built_crc = built_crc_root / f"{module}.txt"
+              stock_crc = stock_crc_root / f"{module}.txt"
+              if not built_crc.is_file() or not built_crc.stat().st_size:
+                  failures.append(f"{module}: built symbol CRC report missing or empty: {built_crc}")
+                  lines.append("  symbol_crc=FAIL_BUILT_REPORT_MISSING")
+                  continue
+              if not stock_crc.is_file() or not stock_crc.stat().st_size:
+                  failures.append(f"{module}: stock symbol CRC report missing or empty: {stock_crc}")
+                  lines.append("  symbol_crc=FAIL_STOCK_REPORT_MISSING")
+                  continue
+
+              built_symbols = sorted(line.strip() for line in built_crc.read_text().splitlines() if line.strip())
+              stock_symbols = sorted(line.strip() for line in stock_crc.read_text().splitlines() if line.strip())
+              if not built_symbols or not stock_symbols:
+                  failures.append(f"{module}: empty symbol CRC set")
+                  lines.append("  symbol_crc=FAIL_EMPTY")
+              elif built_symbols != stock_symbols:
+                  failures.append(
+                      f"{module}: imported symbol CRC table differs (built={len(built_symbols)} entries, stock={len(stock_symbols)} entries)"
+                  )
+                  lines.append("  symbol_crc=FAIL")
+                  lines.append(f"  built_crc_count={len(built_symbols)}")
+                  lines.append(f"  stock_crc_count={len(stock_symbols)}")
+                  built_set = set(built_symbols)
+                  stock_set = set(stock_symbols)
+                  lines.append(f"  built_only={sorted(built_set - stock_set)[:20]!r}")
+                  lines.append(f"  stock_only={sorted(stock_set - built_set)[:20]!r}")
+              else:
+                  lines.append(f"  symbol_crc=PASS entries={len(built_symbols)}")
+
+          common = sorted(set(built_vermagic) & set(stock_vermagic))
+          mismatches = [
+              name for name in common
+              if built_vermagic[name].isdisjoint(stock_vermagic[name])
+          ]
           lines.append(f"common_module_basename_count={len(common)}")
-          lines.append(f"optional_module_vermagic_mismatch_count={len(mismatches)}")
-          for module, b, s in mismatches:
-              lines.append(f"optional_mismatch {module}: built={b!r} stock={s!r}")
+          lines.append(f"all_common_optional_vermagic_mismatch_count={len(mismatches)}")
+          for name in mismatches:
+              lines.append(f"optional_vermagic_mismatch={name}")
 
           Path("report/module-abi-comparison.txt").write_text("\n".join(lines) + "\n")
           if failures:
               Path("report/failures.txt").write_text("\n".join(failures) + "\n")
               print("\n".join(failures), file=sys.stderr)
               raise SystemExit(1)
-          Path("report/result.txt").write_text("result=PASS\nexact_boot_critical_module_vermagic=PASS\n")
+
+          Path("report/result.txt").write_text(
+              "result=PASS\n"
+              "exact_boot_critical_vermagic=PASS\n"
+              "exact_boot_critical_symbol_crc_tables=PASS\n"
+          )
           print("\n".join(lines))
-          print("Exact boot-critical module vermagic comparison: PASS")
+          print("Exact boot-critical module vermagic and imported-symbol CRC comparison: PASS")
           PY
 
       - name: Upload ABI comparison report
@@ -144,10 +193,10 @@ jobs:
             echo "## CP4A stock/module compatibility gate"
             if [[ -s report/result.txt ]]; then
               cat report/result.txt
-              echo "Exact full vermagic was compared for UFS core/FIPS, Wi-Fi, touch and Mali GPU drivers."
+              echo "Full vermagic and imported-symbol CRC tables matched for UFS core/FIPS, Wi-Fi, touch and Mali GPU drivers."
             else
-              echo "FAILED: no successful exact ABI comparison report was produced."
+              echo "FAILED: exact stock ABI comparison did not pass."
             fi
-            echo "A successful ABI gate is not proof of bootability or hardware functionality."
+            echo "A passing module ABI gate is not proof of a bootable system or functional hardware."
             echo "No device was flashed or modified."
           } >> "$GITHUB_STEP_SUMMARY"
