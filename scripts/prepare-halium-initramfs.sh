@@ -81,24 +81,32 @@ MODULES_BASE="$EARLY/lib/modules"
 mapfile -t MODULES_VERSION_DIRS < <(
   find "$MODULES_BASE" -mindepth 1 -maxdepth 1 -type d -print | sort
 )
-if [[ ${#MODULES_VERSION_DIRS[@]} -ne 1 ]]; then
-  echo "Expected one versioned module directory under $MODULES_BASE; found ${#MODULES_VERSION_DIRS[@]}." >&2
-  printf '%s\n' "${MODULES_VERSION_DIRS[@]}" >&2
+if [[ ${#MODULES_VERSION_DIRS[@]} -eq 1 ]]; then
+  MODULES_SOURCE_DIR="${MODULES_VERSION_DIRS[0]}"
+  MODULES_VERSION="$(basename "$MODULES_SOURCE_DIR")"
+  MODULES_KMI="$(kmi_from_release "$MODULES_VERSION")" || {
+    echo "Cannot extract Android KMI from early module directory: $MODULES_VERSION" >&2
+    exit 1
+  }
+elif [[ ${#MODULES_VERSION_DIRS[@]} -eq 0 ]] && find "$MODULES_BASE" -maxdepth 1 -type f -name '*.ko*' -print -quit | grep -q .; then
+  # CP1A.260505.005 uses a flat /lib/modules tree in vendor_kernel_boot.
+  # Use the built kernel release as the module directory key; every module's
+  # own vermagic below is still checked against the kernel's Android KMI.
+  MODULES_SOURCE_DIR="$MODULES_BASE"
+  MODULES_VERSION="$KERNEL_RELEASE"
+  MODULES_KMI="$KERNEL_KMI"
+else
+  echo "Unsupported early module tree under $MODULES_BASE." >&2
+  printf 'versioned directories: %s\n' "${MODULES_VERSION_DIRS[*]:-none}" >&2
   exit 1
 fi
-MODULES_VERSION_DIR="${MODULES_VERSION_DIRS[0]}"
-MODULES_VERSION="$(basename "$MODULES_VERSION_DIR")"
-MODULES_KMI="$(kmi_from_release "$MODULES_VERSION")" || {
-  echo "Cannot extract Android KMI from early module directory: $MODULES_VERSION" >&2
-  exit 1
-}
 [[ "$MODULES_KMI" == "$KERNEL_KMI" ]] || {
   echo "Android KMI mismatch: kernel=$KERNEL_RELEASE ($KERNEL_KMI), early modules=$MODULES_VERSION ($MODULES_KMI)" >&2
   exit 1
 }
 
 mapfile -t EARLY_MODULES < <(
-  find "$MODULES_VERSION_DIR" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort
+  find "$MODULES_SOURCE_DIR" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print | sort
 )
 module_count="${#EARLY_MODULES[@]}"
 [[ "$module_count" -gt 0 ]] || {
@@ -136,7 +144,7 @@ for module in "${EARLY_MODULES[@]}"; do
     echo "Android KMI mismatch: kernel=$KERNEL_RELEASE ($KERNEL_KMI), module=$module ($vermagic; $module_kmi)" >&2
     exit 1
   }
-  printf '%s\t%s\n' "${module#"$MODULES_VERSION_DIR"/}" "$vermagic" >> "$WORK/early-module-vermagic.tsv"
+  printf '%s\t%s\n' "${module#"$MODULES_SOURCE_DIR"/}" "$vermagic" >> "$WORK/early-module-vermagic.tsv"
   [[ -z "$temporary_module" ]] || rm -f "$temporary_module"
 done
 
@@ -145,7 +153,7 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
   entry="${entry%$'\r'}"
   [[ -z "$entry" || "$entry" == "#"* ]] && continue
   entry="${entry#./}"
-  [[ -f "$MODULES_VERSION_DIR/$entry" ]] || {
+  [[ -f "$MODULES_SOURCE_DIR/$entry" ]] || {
     echo "modules.load entry is absent from the early vendor ramdisk: $entry" >&2
     exit 1
   }
@@ -153,7 +161,7 @@ done < "$MODULES_LOAD"
 
 DEST="$INITRD/lib/modules"
 mkdir -p "$DEST/$MODULES_VERSION"
-cp -a "$MODULES_VERSION_DIR/." "$DEST/$MODULES_VERSION/"
+cp -a "$MODULES_SOURCE_DIR/." "$DEST/$MODULES_VERSION/"
 
 # Flatten the module tree expected by Halium's load_kernel_modules helper.
 shopt -s dotglob nullglob
@@ -186,11 +194,101 @@ done < "$MODULES_LOAD"
   echo "The generated top-level /lib/modules/modules.load is empty." >&2
   exit 1
 }
-grep -Eq '^ufs_exynos_core$' "$DEST/modules.load" || {
-  echo "The UFS core driver is not listed in modules.load." >&2
+UFS_CORE_MODULE=""
+for candidate in ufs_exynos_gs ufs_exynos_core; do
+  if grep -Eq "^$candidate$" "$DEST/modules.load"; then
+    UFS_CORE_MODULE="$candidate"
+    break
+  fi
+done
+[[ -n "$UFS_CORE_MODULE" ]] || {
+  echo "No supported UFS core module (ufs-exynos-gs or ufs-exynos-core) is listed in modules.load." >&2
   exit 1
 }
-grep -Eq '^ufs_pixel_fips140$' "$DEST/modules.load" || {
+grep -Eq '^fips140
+
+# Verify modprobe resolves every requested early module with the final paths.
+while IFS= read -r module; do
+  [[ -z "$module" || "$module" == "#"* ]] && continue
+  modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
+    echo "modprobe cannot resolve early module: $module" >&2
+    exit 1
+  }
+done < "$DEST/modules.load"
+
+find "$DEST" -type f -name 'modules.dep' -print -quit | grep -q . || {
+  echo "depmod did not create modules.dep in the flattened module tree." >&2
+  exit 1
+}
+
+tmp_output="$OUTPUT.tmp"
+(
+  cd "$INITRD"
+  find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0
+) | gzip -9 > "$tmp_output"
+gzip -t "$tmp_output"
+mv -f "$tmp_output" "$OUTPUT"
+cp "$WORK/early-module-vermagic.tsv" "$OUTPUT.module-vermagic.tsv"
+sha256sum "$OUTPUT" "$OUTPUT.module-vermagic.tsv" > "$OUTPUT.SHA256SUMS"
+
+{
+  echo "halium_initramfs=$OUTPUT"
+  echo "kernel_release=$KERNEL_RELEASE"
+  echo "kernel_kmi=$KERNEL_KMI"
+  echo "early_module_release=$MODULES_VERSION"
+  echo "early_module_kmi=$MODULES_KMI"
+  echo "early_module_count=$module_count"
+  echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
+  echo "ufs_core_module=$UFS_CORE_MODULE"
+  echo "fips140=present"
+  echo "ufs_pixel_fips140=present"
+  echo "modules_dep=$DEST/modules.dep"
+  echo "result=PASS"
+} | tee /dev/stderr
+ "$DEST/modules.load" || {
+  echo "The FIPS core module is not listed in modules.load." >&2
+  exit 1
+}
+grep -Eq '^ufs_pixel_fips140
+
+# Verify modprobe resolves every requested early module with the final paths.
+while IFS= read -r module; do
+  [[ -z "$module" || "$module" == "#"* ]] && continue
+  modprobe -d "$INITRD" -S "$KERNEL_RELEASE" -n "$module" >/dev/null || {
+    echo "modprobe cannot resolve early module: $module" >&2
+    exit 1
+  }
+done < "$DEST/modules.load"
+
+find "$DEST" -type f -name 'modules.dep' -print -quit | grep -q . || {
+  echo "depmod did not create modules.dep in the flattened module tree." >&2
+  exit 1
+}
+
+tmp_output="$OUTPUT.tmp"
+(
+  cd "$INITRD"
+  find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0
+) | gzip -9 > "$tmp_output"
+gzip -t "$tmp_output"
+mv -f "$tmp_output" "$OUTPUT"
+cp "$WORK/early-module-vermagic.tsv" "$OUTPUT.module-vermagic.tsv"
+sha256sum "$OUTPUT" "$OUTPUT.module-vermagic.tsv" > "$OUTPUT.SHA256SUMS"
+
+{
+  echo "halium_initramfs=$OUTPUT"
+  echo "kernel_release=$KERNEL_RELEASE"
+  echo "kernel_kmi=$KERNEL_KMI"
+  echo "early_module_release=$MODULES_VERSION"
+  echo "early_module_kmi=$MODULES_KMI"
+  echo "early_module_count=$module_count"
+  echo "modules_load_entries=$(wc -l < "$DEST/modules.load")"
+  echo "ufs_core=present"
+  echo "ufs_pixel_fips140=present"
+  echo "modules_dep=$DEST/modules.dep"
+  echo "result=PASS"
+} | tee /dev/stderr
+ "$DEST/modules.load" || {
   echo "The Pixel UFS FIPS driver is not listed in modules.load." >&2
   exit 1
 }
