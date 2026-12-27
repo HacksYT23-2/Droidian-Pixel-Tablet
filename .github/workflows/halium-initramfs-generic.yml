@@ -1,0 +1,53 @@
+name: Build generic Droidian Halium initramfs (arm64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [bringup/tangorpro-android17-port]
+    paths:
+      - ".github/workflows/halium-initramfs-generic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  initramfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Install extraction tools
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev file gzip cpio
+      - name: Download official generic Halium ARM64 initramfs package
+        run: |
+          set -Eeuo pipefail
+          docker pull quay.io/droidian/build-essential:current-amd64
+          mkdir -p initramfs-root report
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work quay.io/droidian/build-essential:current-amd64 bash -lc '
+            apt-get update
+            apt-get download linux-initramfs-halium-generic:arm64
+          '
+          PACKAGE="$(find . -maxdepth 1 -type f -name 'linux-initramfs-halium-generic_*_arm64.deb' -print -quit)"
+          test -n "$PACKAGE"
+          dpkg-deb -I "$PACKAGE" > report/deb-control.txt
+          dpkg-deb -x "$PACKAGE" initramfs-root
+          INITRAMFS="$(find initramfs-root -type f -name 'initrd.img-halium-generic' -print -quit)"
+          test -s "$INITRAMFS"
+          cp "$INITRAMFS" halium-initramfs.img
+          file halium-initramfs.img | tee report/initramfs-file-type.txt
+          gzip -t halium-initramfs.img
+          sha256sum halium-initramfs.img | tee report/SHA256SUMS
+          stat -c 'initramfs_bytes=%s' halium-initramfs.img | tee report/size.txt
+          echo "source_package=linux-initramfs-halium-generic:arm64" > report/provenance.txt
+          echo "status=GENERIC_INITRAMFS_ONLY; no TangorPro early modules injected yet" >> report/provenance.txt
+      - name: Upload generic initramfs and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-halium-generic-initramfs-arm64
+          path: |
+            halium-initramfs.img
+            report/**
+          if-no-files-found: error
+          retention-days: 30
