@@ -1,7 +1,7 @@
 # TangorPro Droidian Port: Live Status
 
 Last reviewed: 2026-12-27
-Working branch: `bringup/tangorpro-android17-port`
+Working branch: `ownership/tangorpro-full-port`
 Base: `main` at `0c97bca1d6ad0578720eaaae6594da0c3e75eb0c`
 
 ## Project goal
@@ -144,3 +144,41 @@ Before any future device write:
 The engineering target must be matched to the tablet's actual installed build. The repo records a prior Android 16 installation, but later audits include Android 17 factory images and the newest discovered December 2026 release is also Android 17. The single most useful device-side fact is the exact Build number / Android version from Settings → About tablet, or `adb shell getprop ro.build.fingerprint`.
 
 Until that baseline is known, build and source audits can proceed, but no image can be declared a compatible flash target.
+
+
+## Ownership branch update (2026-12-27)
+
+Working branch: `ownership/tangorpro-full-port`, created from the reviewed CP4A development head. This branch is the active engineering line for the current ownership pass.
+
+### New verified CI evidence
+
+- CP4A.261205.008.B2 factory audit run [52157092312](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52157092312) completed successfully. It downloaded the official factory ZIP and verified SHA-256 `0b18094cabd834f3ef9b346425b52f666d608fa03ac7a681f480f7a62d31fc36`. It inspected the split boot images and reported 319 `vendor_dlkm` modules, 59 `system_dlkm` modules and 194 early `vendor_kernel_boot` modules. These are factory-audit results, not proof this is the build installed on the tablet.
+- Generic Halium initramfs run [52156627980](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52156627980) completed successfully. It produced a 16,850,218-byte gzip initramfs from Droidian's `linux-initramfs-halium-generic:arm64` package. The image is generic and has not yet had TangorPro early modules integrated.
+- CP4A kernel run [52157062424](https://github.com/HacksYT23-2/Droidian-Pixel-Tablet/actions/runs/52157062424) synced the Google TangorPro manifest and confirmed the manifest's common kernel Makefile was Linux 6.1.124. It failed before compilation at the GKI pin step because the repo-managed `kernel/aosp` checkout has no Git remote named `origin`. The log's exact error was `fatal: 'origin' does not appear to be a git repository`. No kernel build or module ABI result came from this run.
+- The kernel workflow was corrected to fetch the exact `android14-6.1.172_r00` tag directly from Google's canonical `https://android.googlesource.com/kernel/common` remote and verify commit `fec170e6409ce49bc009a879fddb47f9a1ad9f01`. The tag-to-commit mapping is published by Google's Android Common Kernel Gitiles page. See <https://android.googlesource.com/kernel/common/%2B/refs/tags/android14-6.1.172_r00>.
+- The kernel helper now defaults to the TangorPro Android 16 6.1 manifest branch instead of silently selecting the obsolete Android 13 / 5.10 line.
+- The rootfs validator, recovery installer inspector and stock-module comparison had push triggers despite requiring explicit source run IDs. Their push triggers have been removed. The full-build orchestrator now passes the exact rootfs/kernel/factory run IDs to those validation workflows.
+
+### Current engineering status
+
+- **Android 17 CP4A factory metadata:** Validated in CI.
+- **Generic Halium initramfs:** Built.
+- **TangorPro 6.1.172 kernel/modules:** Not built yet. The earlier job stopped before compilation; the corrected fetch has not yet passed a CI build.
+- **Generic Phosh rootfs:** Historical successful generic build exists, but the latest CP4A orchestrator has not completed a fresh rootfs validation in this branch.
+- **Device adaptation:** Skeleton only. No real TangorPro init/fstab/udev/firmware integration has passed.
+- **Boot-chain image set:** Not assembled for the CP4A build.
+- **AVB/vbmeta and partition-size compatibility:** Not validated for a candidate Droidian image.
+- **Physical tablet boot:** Not tested.
+
+Feature matrix remains unchanged: display, touch, GPU, Wi-Fi, Bluetooth, audio, charging, sensors, cameras, USB, suspend/resume and dock are all **Untested**. No feature is marked Working or Broken because no target-OS hardware test evidence exists yet.
+
+### Next build gates
+
+1. Run the corrected 6.1.172 kernel job. Diagnose the next failure from its actual logs; do not promote partial dist outputs.
+2. Compare source-built boot-critical modules with the CP4A stock module list and ABI evidence. Full vermagic equality is a useful first filter, not a substitute for symbol/KMI checks.
+3. Validate the newly orchestrated rootfs ZIP, embedded API33 GSI, recovery install script and sparse userdata image using run IDs from the same orchestration.
+4. Integrate verified early UFS/storage modules into Halium initramfs only after confirming the actual CP4A ramdisk formats and module paths.
+5. Build a real TangorPro adaptation package from audited CP4A init/VINTF/module configuration; do not use the existing generated skeleton as a functional package.
+6. Assemble boot/DTBO/vendor_boot/vendor_kernel_boot/DLKM images only after matching source modules, Android boot headers, AVB behavior and each target partition's exact capacity are verified.
+7. Test on the physical tablet only after a safe, build-matched flash/recovery plan exists. No flash, erase, format or slot-changing command has been run.
+
