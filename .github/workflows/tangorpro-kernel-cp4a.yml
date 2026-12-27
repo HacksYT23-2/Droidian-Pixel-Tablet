@@ -107,7 +107,9 @@ jobs:
       - name: Pin Android Common Kernel to exact 6.1.172 GKI tag
         run: |
           set -Eeuo pipefail
-          git -C kernel/aosp fetch --no-tags origin \
+          COMMON_URL="https://android.googlesource.com/kernel/common"
+          echo "fetching_common_from=$COMMON_URL" | tee common-fetch-source.txt
+          git -C kernel/aosp fetch --no-tags "$COMMON_URL" \
             "refs/tags/$KERNEL_COMMON_TAG:refs/tags/$KERNEL_COMMON_TAG"
           git -C kernel/aosp checkout --detach "$KERNEL_COMMON_TAG"
           ACTUAL_COMMON_SHA="$(git -C kernel/aosp rev-parse HEAD)"
@@ -263,6 +265,7 @@ jobs:
             kernel-build.log
             build-kernel-manifest-final.xml
             common-kernel-pin.txt
+            common-fetch-source.txt
             common-kernel-version-before.txt
             common-kernel-version-after.txt
             device-tree-source.txt
