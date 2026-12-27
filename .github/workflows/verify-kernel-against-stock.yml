@@ -124,6 +124,31 @@ jobs:
           print("Exact boot-critical module vermagic comparison: PASS")
           PY
 
+      - name: Compare selected module symbol CRC tables
+        run: |
+          set -Eeuo pipefail
+          BUILT="kernel-artifact/build-report/module-modversions"
+          STOCK="factory-audit/stock-module-modversions"
+          test -s "$BUILT/index.tsv"
+          test -s "$STOCK/index.tsv"
+          mkdir -p report/module-crc-diffs
+          : > report/module-crc-comparison.tsv
+          for module in ufs-exynos-core ufs-pixel-fips140 synadhd nvt_touch goog_touch_interface mali_kbase; do
+            built_file="$BUILT/$module.ko.txt"
+            stock_file="$STOCK/$module.ko.txt"
+            test -s "$built_file" || { echo "Missing built CRC table: $built_file" >&2; exit 1; }
+            test -s "$stock_file" || { echo "Missing stock CRC table: $stock_file" >&2; exit 1; }
+            if cmp -s "$built_file" "$stock_file"; then
+              printf '%s\tPASS\t%s\n' "$module.ko" "$(wc -l < "$built_file")" >> report/module-crc-comparison.tsv
+            else
+              printf '%s\tFAIL\t%s\n' "$module.ko" "$(wc -l < "$built_file")" >> report/module-crc-comparison.tsv
+              diff -u "$stock_file" "$built_file" > "report/module-crc-diffs/$module.diff" || true
+              echo "Symbol CRC mismatch for $module.ko" >&2
+              exit 1
+            fi
+          done
+          echo "selected_module_symbol_crc_comparison=PASS" | tee -a report/result.txt
+
       - name: Upload ABI comparison report
         if: always()
         uses: actions/upload-artifact@v4
