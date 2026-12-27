@@ -180,7 +180,11 @@ jobs:
             grep -q "^$option=y$" "$DEVICE_CONFIG" || { echo "$option missing from $DEVICE_CONFIG" >&2; exit 1; }
           done
 
-          grep -q '^CONFIG_USB_F_RNDIS=m
+          grep -q '^CONFIG_USB_F_RNDIS=m$' "$DEVICE_CONFIG"
+          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
+          find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
+          test -s build-report/modules.list
+          : > build-report/module-vermagic.tsv
           while IFS= read -r module; do
             vermagic="$(modinfo -F vermagic "$module" 2>&1 || true)"
             printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
