@@ -102,7 +102,8 @@ jobs:
               *) continue ;;
             esac
             cpio -t < "$payload" > "$RUNNER_TEMP/$(basename "$fragment").list"
-            if grep -q 'ufs-exynos-core[.]ko' "$RUNNER_TEMP/$(basename "$fragment").list" &&
+            if grep -q 'fips140[.]ko' "$RUNNER_TEMP/$(basename "$fragment").list" &&
+               grep -q 'ufs-exynos-gs[.]ko' "$RUNNER_TEMP/$(basename "$fragment").list" &&
                grep -q 'ufs-pixel-fips140[.]ko' "$RUNNER_TEMP/$(basename "$fragment").list"; then
               selected="$fragment"
               cp "$payload" report/selected-early-vendor-ramdisk.cpio
@@ -112,12 +113,13 @@ jobs:
           done
 
           [[ -n "$selected" ]] || {
-            echo "No vendor ramdisk fragment contains both UFS core and Pixel FIPS modules." >&2
+            echo "No vendor ramdisk fragment contains fips140.ko, ufs-exynos-gs.ko and ufs-pixel-fips140.ko." >&2
             exit 1
           }
           printf 'selected_early_ramdisk=%s\n' "$selected" | tee report/selected-early-ramdisk.txt
           sha256sum "$selected" report/selected-early-vendor-ramdisk.cpio > report/early-ramdisk-SHA256SUMS
-          grep -q 'ufs-exynos-core[.]ko' report/vendor_kernel_boot.modules.load
+          grep -q 'fips140[.]ko' report/vendor_kernel_boot.modules.load
+          grep -q 'ufs-exynos-gs[.]ko' report/vendor_kernel_boot.modules.load
           grep -q 'ufs-pixel-fips140[.]ko' report/vendor_kernel_boot.modules.load
 
       - name: Merge early modules into the Halium initramfs and validate KMI
@@ -145,6 +147,8 @@ jobs:
             echo "kernel_kmi=$(sed -n 's/^kernel_kmi=//p' report/initramfs-module-audit.txt | tail -n1)"
             echo "early_module_count=$(grep -c $'\t' out/halium-initramfs-cp1a.img.module-vermagic.tsv)"
             echo "ufs_core=present"
+            echo "fips140=present"
+            echo "ufs_exynos_gs=present"
             echo "ufs_pixel_fips140=present"
             echo "android_kmi_check=PASS"
             echo "initramfs_status=BUILT"
