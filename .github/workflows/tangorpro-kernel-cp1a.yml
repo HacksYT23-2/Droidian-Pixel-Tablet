@@ -245,7 +245,8 @@ jobs:
           ' build-report/module-vermagic.tsv
 
           required_modules=(
-            ufs-exynos-core
+            fips140
+            ufs-exynos-gs
             ufs-pixel-fips140
             synadhd
             nvt_touch
