@@ -187,7 +187,7 @@ jobs:
             CONFIG_CGROUPS CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS CONFIG_NAMESPACES \
             CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_SYSVIPC \
             CONFIG_DEVTMPFS CONFIG_VT CONFIG_MODULES CONFIG_MODVERSIONS CONFIG_UNIX98_PTYS \
-            CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_ANDROID_BINDER_IPC \
+            CONFIG_NET CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_RNDIS CONFIG_ANDROID_BINDER_IPC \
             CONFIG_NET_NS CONFIG_VETH CONFIG_BRIDGE CONFIG_TUN CONFIG_FUSE_FS \
             CONFIG_OVERLAY_FS CONFIG_SECCOMP CONFIG_BLK_DEV_LOOP CONFIG_EXT4_FS CONFIG_F2FS_FS; do
             grep -q "^$option=y$" "$DEVICE_CONFIG" || {
@@ -195,11 +195,119 @@ jobs:
               exit 1
             }
           done
-          grep -q '^CONFIG_USB_F_RNDIS=m$' "$DEVICE_CONFIG"
+          grep -q '^CONFIG_USB_F_RNDIS=y
+          : > build-report/module-vermagic.tsv
+          while IFS= read -r module; do
+            vermagic="$(modinfo -F vermagic "$module" 2>&1)" || {
+              echo "Cannot read vermagic for $module" >&2
+              exit 1
+            }
+            printf '%s\t%s\n' "$module" "$vermagic" >> build-report/module-vermagic.tsv
+          done < build-report/modules.list
+          if ! awk -F '\t' -v prefix="$EXPECTED_RELEASE_PREFIX" \
+            '$2 !~ ("^" prefix "([ -]|$)") { print; bad=1 } END { exit bad }' \
+            build-report/module-vermagic.tsv; then
+            echo "A built module does not match the expected 6.1.172 Android KMI prefix." >&2
+            exit 1
+          fi
+
+          for required in ufs-exynos-gs.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+            grep -Fq "/$required" build-report/modules.list || {
+              echo "Required stock module was not produced: $required" >&2
+              exit 1
+            }
+          done
+
+          mkdir -p build-report/module-symbol-versions
+          for required in ufs-exynos-gs.ko ufs-pixel-fips140.ko synadhd.ko nvt_touch.ko goog_touch_interface.ko mali_kbase.ko; do
+            mapfile -t matches < <(grep -F "/$required" build-report/modules.list | sort -u)
+            first=1
+            output="build-report/module-symbol-versions/$required.txt"
+            for module in "${matches[@]}"; do
+              tmp="$RUNNER_TEMP/$required.modversions"
+              modprobe --dump-modversions "$module" | LC_ALL=C sort -k2,2 > "$tmp"
+              test -s "$tmp"
+              if [[ "$first" -eq 1 ]]; then
+                cp "$tmp" "$output"
+                first=0
+              elif ! cmp -s "$tmp" "$output"; then
+                echo "Conflicting built symbol CRC tables for $required" >&2
+                exit 1
+              fi
+            done
+          done
+
+          strings -a "$DIST/Image" | grep -m1 '^Linux version ' | tee build-report/kernel-release.txt
+          grep -q '^Linux version 6[.]1[.]172-android14-11-' build-report/kernel-release.txt
+          {
+            echo "kernel_common_tag=$KERNEL_COMMON_TAG"
+            echo "kernel_common_sha=$(git -C kernel/aosp rev-parse HEAD)"
+            echo "kernel_release=$(sed -E 's/^Linux version ([^ ]+).*/\1/' build-report/kernel-release.txt)"
+            echo "module_count=$(wc -l < build-report/modules.list)"
+            echo "halium_config=PASS"
+            echo "required_boot_critical_modules=PASS"
+            echo "module_vermagic_prefix=PASS"
+            echo "module_symbol_crc_tables=COLLECTED"
+          } | tee build-report/build-status.txt
+
+      - name: Upload successful kernel artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-linux-6.1.172-kernel
+          path: |
+            kernel/out/**/dist/**
+            build-report/**
+            kernel-build.log
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-fetch-source.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-kernel-diagnostics
+          path: |
+            kernel-build.log
+            build-report/**
+            build-kernel-manifest-final.xml
+            common-kernel-pin.txt
+            common-kernel-version-before.txt
+            common-kernel-version-after.txt
+            device-tree-source.txt
+            common-source-before-override.txt
+            fips-prebuilt-url-audit.txt
+            halium-defconfig-integration.txt
+            halium-fragment-sha256.txt
+            tangorpro-build-definition.diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize build status
+        if: always()
+        run: |
+          {
+            echo "## TangorPro CP4A kernel build status"
+            echo "- Device/module sources: android-gs-tangorpro-6.1-android16"
+            echo "- Android Common Kernel: $KERNEL_COMMON_TAG"
+            echo "- A successful build is not stock-compatible until the exact stock vermagic and symbol CRC comparison passes."
+            echo "- No device was flashed or modified."
+          } >> "$GITHUB_STEP_SUMMARY"
+ "$DEVICE_CONFIG"
 
           find kernel/out -type f -name '*.ko' -print | sort > build-report/modules.list
           test -s build-report/modules.list
-          find kernel/out -type f -name 'usb_f_rndis.ko' -print -quit | grep -q .
           : > build-report/module-vermagic.tsv
           while IFS= read -r module; do
             vermagic="$(modinfo -F vermagic "$module" 2>&1)" || {
