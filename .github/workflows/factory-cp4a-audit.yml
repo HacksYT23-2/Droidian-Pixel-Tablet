@@ -267,8 +267,8 @@ jobs:
           cpio -t < "$RUNNER_TEMP/init-boot-ramdisk.cpio" > report/init-boot-ramdisk-files.txt
           mkdir -p "$RUNNER_TEMP/init-boot-root"
           (cd "$RUNNER_TEMP/init-boot-root" && cpio -idm --quiet --no-absolute-filenames < "$RUNNER_TEMP/init-boot-ramdisk.cpio")
-          find "$RUNNER_TEMP/init-boot-root" -type f \\
-            \( -name '*.rc' -o -name '*.prop' -o -name 'fstab*' -o -name 'ueventd*' -o -name '*.sh' -o -name '*.conf' \) \\
+          find "$RUNNER_TEMP/init-boot-root" -type f \
+            \( -name '*.rc' -o -name '*.prop' -o -name 'fstab*' -o -name 'ueventd*' -o -name '*.sh' -o -name '*.conf' \) \
             -print | sort > report/init-boot-config-paths.txt
           while IFS= read -r source; do
             [[ -n "$source" ]] || continue
