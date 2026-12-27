@@ -128,7 +128,7 @@ jobs:
           file "$INITRAMFS" | tee report/generic-initramfs-file-type.txt
           gzip -t "$INITRAMFS"
 
-          bash scripts/prepare-halium-initramfs.sh \
+          sudo bash scripts/prepare-halium-initramfs.sh \
             "$INITRAMFS" \
             report/selected-early-vendor-ramdisk.cpio \
             report/vendor_kernel_boot.modules.load \
