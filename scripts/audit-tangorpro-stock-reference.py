@@ -107,11 +107,17 @@ def main() -> int:
     vendor_modules = lines(files["vendor_modules_load"])
     system_modules = lines(files["system_modules_load"])
     early_modules = [Path(x).name for x in contents["early_module_inventory"].splitlines() if x.strip()]
+    vendor_inventory_file = audit / "vendor_dlkm-modules.txt"
+    vendor_inventory = [Path(x).name for x in lines(vendor_inventory_file)]
 
-    required_vendor = ["synadhd.ko", "nvt_touch.ko", "goog_touch_interface.ko", "mali_kbase.ko", "mali_pixel.ko", "google_dock.ko", "pogo_transport.ko"]
-    missing_vendor = [x for x in required_vendor if x not in vendor_modules]
-    if missing_vendor:
-        raise ValueError("Expected CP1A vendor modules missing: " + ", ".join(missing_vendor))
+    required_vendor_load = ["synadhd.ko", "nvt_touch.ko", "goog_touch_interface.ko", "mali_kbase.ko", "mali_pixel.ko"]
+    missing_vendor_load = [x for x in required_vendor_load if x not in vendor_modules]
+    if missing_vendor_load:
+        raise ValueError("Expected CP1A vendor modules.load entries missing: " + ", ".join(missing_vendor_load))
+    required_vendor_inventory = ["google_dock.ko", "pogo_transport.ko"]
+    missing_vendor_inventory = [x for x in required_vendor_inventory if x not in vendor_inventory]
+    if missing_vendor_inventory:
+        raise ValueError("Expected CP1A dock/pogo modules missing from vendor_dlkm: " + ", ".join(missing_vendor_inventory))
     required_device_cfg = ["synadhd.ko", "snd-soc-cs35l41-spi.ko", "nvt_touch.ko"]
     missing_device_cfg = [x for x in required_device_cfg if not re.search(rf"(?m)^modprobe\|{re.escape(x)}$", contents["device_module_config"])]
     if missing_device_cfg:
@@ -153,6 +159,7 @@ def main() -> int:
     controller = matches(usb, r'(?m)^\s*setprop sys\.usb\.controller "([^"]+)"')
 
     input_hashes = {str(p.relative_to(audit)): digest(p) for p in files.values()}
+    input_hashes[str(vendor_inventory_file.relative_to(audit))] = digest(vendor_inventory_file)
     data = {
         "baseline": {
             "device": "tangorpro",
@@ -175,6 +182,7 @@ def main() -> int:
         },
         "kernel_modules": {
             "vendor_modules_load": vendor_modules,
+            "vendor_dlkm_module_inventory": vendor_inventory,
             "system_modules_load": system_modules,
             "vendor_kernel_boot_modules": early_modules,
             "early_ufs_fips_modules": early_storage,
@@ -219,7 +227,7 @@ def main() -> int:
         "",
         "- Common vendor init loads system and vendor modules from their modules.load metadata and sets vendor.common.modules.ready.",
         "- TangorPro-specific config loads synadhd.ko, snd-soc-cs35l41-spi.ko and nvt_touch.ko, then sets device/all-module readiness properties.",
-        "- Vendor DLKM includes touch, stylus, Mali GPU, Synaptics Wi-Fi, Google dock/pogo and charger-related module entries.",
+        "- Vendor DLKM contains touch, stylus, Mali GPU, Synaptics Wi-Fi, Google dock/pogo and charger-related modules; modules.load and the filesystem inventory are reported separately.",
         "- UFS/FIPS modules are inventoried from vendor_kernel_boot separately because they are needed before normal DLKM loading.",
         "",
         "## Stock sysfs anchors",
