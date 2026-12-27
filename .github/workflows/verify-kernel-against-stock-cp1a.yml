@@ -143,7 +143,7 @@ jobs:
           test -s "$STOCK/index.tsv"
           mkdir -p report/module-crc-diffs
           : > report/module-crc-comparison.tsv
-          for module in ufs-exynos-core ufs-pixel-fips140 synadhd nvt_touch goog_touch_interface mali_kbase; do
+          for module in fips140 ufs-exynos-gs ufs-pixel-fips140 synadhd nvt_touch goog_touch_interface mali_kbase; do
             built_file="$BUILT/$module.ko.txt"
             stock_file="$STOCK/$module.ko.txt"
             test -s "$built_file" || { echo "Missing built CRC table: $built_file" >&2; exit 1; }
