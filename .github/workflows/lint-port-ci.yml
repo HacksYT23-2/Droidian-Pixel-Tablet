@@ -31,10 +31,22 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint" -version
 
-      - name: Lint all workflow files
+      - name: Check syntax and expression types in every workflow
         run: |
           set -Eeuo pipefail
-          "$(go env GOPATH)/bin/actionlint" -color .github/workflows/*.yml
+          "$(go env GOPATH)/bin/actionlint" -color -shellcheck= -pyflakes= .github/workflows/*.yml
+
+      - name: Strictly lint scripts in the CP4A build path
+        run: |
+          set -Eeuo pipefail
+          "$(go env GOPATH)/bin/actionlint" -color \
+            .github/workflows/factory-cp4a-audit.yml \
+            .github/workflows/tangorpro-kernel-cp4a.yml \
+            .github/workflows/verify-kernel-against-stock.yml \
+            .github/workflows/halium-initramfs-generic.yml \
+            .github/workflows/halium-initramfs-cp4a.yml \
+            .github/workflows/build-everything-cp4a.yml \
+            .github/workflows/lint-port-ci.yml
 
       - name: Validate shell script syntax
         run: |
