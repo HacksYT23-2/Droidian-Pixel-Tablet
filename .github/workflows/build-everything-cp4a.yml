@@ -1,0 +1,123 @@
+name: Build TangorPro CP4A port components
+
+# Orchestrates exact CP4A factory audit, kernel, generic initramfs, Phosh rootfs,
+# and adaptation skeleton. Outputs are CI artifacts only. This workflow does
+# not assemble a flashable image, format userdata on a device, or flash anything.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_common_tag:
+        description: "Pinned Google Android Common Kernel tag"
+        required: true
+        default: android14-6.1.172_r00
+        type: string
+      rootfs_size_gib:
+        description: "Size of inner rootfs.img in GiB"
+        required: true
+        default: "8"
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: tangorpro-cp4a-full-build
+  cancel-in-progress: false
+
+jobs:
+  orchestrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: \${{ github.token }}
+      GH_REPO: \${{ github.repository }}
+      REF: \${{ github.ref_name }}
+      KERNEL_COMMON_TAG: \${{ inputs.kernel_common_tag }}
+      ROOTFS_SIZE_GIB: \${{ inputs.rootfs_size_gib }}
+    steps:
+      - name: Confirm GitHub CLI and dispatch component workflows
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh --version
+          gh auth status
+
+          dispatch() {
+            local workflow="$1"; shift
+            local started run_id=""
+            started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            gh workflow run "$workflow" --ref "$REF" "$@" >&2
+            for _ in $(seq 1 60); do
+              sleep 5
+              run_id="$(gh run list --workflow "$workflow" --event workflow_dispatch \
+                --branch "$REF" --limit 20 --json databaseId,createdAt \
+                --jq "[.[] | select(.createdAt >= \\"$started\\")] | sort_by(.createdAt) | last | .databaseId // empty")"
+              [[ -n "$run_id" ]] && break
+            done
+            [[ -n "$run_id" ]] || { echo "No new workflow_dispatch run found for $workflow" >&2; return 1; }
+            echo "$run_id"
+          }
+
+          KERNEL_ID="$(dispatch tangorpro-kernel-cp4a.yml -f "kernel_common_tag=$KERNEL_COMMON_TAG")"
+          FACTORY_ID="$(dispatch factory-cp4a-audit.yml)"
+          INITRAMFS_ID="$(dispatch halium-initramfs-generic.yml)"
+          ROOTFS_ID="$(dispatch rootfs-build.yml)"
+          ADAPTATION_ID="$(dispatch adaptation-template.yml)"
+
+          {
+            echo "## Dispatched CP4A component runs"
+            echo "- Kernel: https://github.com/$GH_REPO/actions/runs/$KERNEL_ID"
+            echo "- CP4A factory audit: https://github.com/$GH_REPO/actions/runs/$FACTORY_ID"
+            echo "- Generic Halium initramfs: https://github.com/$GH_REPO/actions/runs/$INITRAMFS_ID"
+            echo "- Generic Phosh rootfs: https://github.com/$GH_REPO/actions/runs/$ROOTFS_ID"
+            echo "- Droidian adaptation skeleton: https://github.com/$GH_REPO/actions/runs/$ADAPTATION_ID"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          declare -A run_ids=(
+            [kernel]="$KERNEL_ID"
+            [factory]="$FACTORY_ID"
+            [initramfs]="$INITRAMFS_ID"
+            [rootfs]="$ROOTFS_ID"
+            [adaptation]="$ADAPTATION_ID"
+          )
+          declare -A pids=()
+          for name in kernel factory initramfs rootfs adaptation; do
+            id="\${run_ids[$name]}"
+            ( gh run watch "$id" --exit-status --interval 60 >"watch-$name.log" 2>&1 ) &
+            pids[$name]=$!
+          done
+
+          failures=0
+          for name in kernel factory initramfs rootfs adaptation; do
+            if wait "\${pids[$name]}"; then
+              echo "- $name: SUCCESS" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $name: FAILED; inspect the linked run and diagnostic artifact." | tee -a "$GITHUB_STEP_SUMMARY"
+              failures=1
+            fi
+          done
+          [[ "$failures" -eq 0 ]] || exit 1
+
+          USERDATA_ID="$(dispatch rootfs-fastboot-userdata.yml \
+            -f "rootfs_run_id=$ROOTFS_ID" -f "rootfs_size_gib=$ROOTFS_SIZE_GIB")"
+          echo "- Sparse userdata container: https://github.com/$GH_REPO/actions/runs/$USERDATA_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run watch "$USERDATA_ID" --exit-status --interval 30
+
+          {
+            echo
+            echo "## Component build set complete"
+            echo "All dispatched component jobs passed and uploaded their own artifacts."
+            echo "This is not yet a complete bootable/flashable image: no device adaptation, matched boot-chain repack, AVB verification plan, partition-size gate or physical-device test has passed."
+            echo "The generic Phosh rootfs, generic Halium initramfs and generated adaptation skeleton must not be described as a working TangorPro port."
+            echo "No flash, erase, format, or slot-change command was executed."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve dispatch and wait logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangorpro-cp4a-build-orchestration-\${{ github.run_id }}
+          path: watch-*.log
+          if-no-files-found: ignore
+          retention-days: 14
