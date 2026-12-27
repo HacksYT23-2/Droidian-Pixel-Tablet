@@ -42,7 +42,7 @@ jobs:
       - name: Upload generic initramfs and provenance
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-cp4a-halium-generic-initramfs-arm64
+          name: tangorpro-halium-generic-initramfs-arm64
           path: |
             halium-initramfs.img
             report/**
