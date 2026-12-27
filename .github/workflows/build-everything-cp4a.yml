@@ -31,11 +31,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
-      GH_TOKEN: \${{ github.token }}
-      GH_REPO: \${{ github.repository }}
-      REF: \${{ github.ref_name }}
-      KERNEL_COMMON_TAG: \${{ inputs.kernel_common_tag }}
-      ROOTFS_SIZE_GIB: \${{ inputs.rootfs_size_gib }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      KERNEL_COMMON_TAG: ${{ inputs.kernel_common_tag }}
+      ROOTFS_SIZE_GIB: ${{ inputs.rootfs_size_gib }}
     steps:
       - name: Confirm GitHub CLI and dispatch component workflows
         shell: bash
@@ -84,14 +84,14 @@ jobs:
           )
           declare -A pids=()
           for name in kernel factory initramfs rootfs adaptation; do
-            id="\${run_ids[$name]}"
+            id="${run_ids[$name]}"
             ( gh run watch "$id" --exit-status --interval 60 >"watch-$name.log" 2>&1 ) &
             pids[$name]=$!
           done
 
           failures=0
           for name in kernel factory initramfs rootfs adaptation; do
-            if wait "\${pids[$name]}"; then
+            if wait "${pids[$name]}"; then
               echo "- $name: SUCCESS" | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "- $name: FAILED; inspect the linked run and diagnostic artifact." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -117,7 +117,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tangorpro-cp4a-build-orchestration-\${{ github.run_id }}
+          name: tangorpro-cp4a-build-orchestration-${{ github.run_id }}
           path: watch-*.log
           if-no-files-found: ignore
           retention-days: 14
